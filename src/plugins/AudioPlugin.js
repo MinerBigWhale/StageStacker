@@ -76,30 +76,43 @@ class AudioPlugin extends BasePlugin {
         
     console.log(`[AudioPlugin] cue:${this.id} set ipcPath:${this.ipcPath}`)
 
-    this.mpvProcess = spawn('mpv', [
+    const player = spawn('mpv', [
       resolvedFile,
       '--quiet','--no-video',
       `--input-ipc-server=${this.ipcPath}`,
       ...extraArgs
     ]);
+    this.mpvProcess = player;
+    let completed = false;
+    const finish = () => {
+      if (completed) return;
+      completed = true;
+      if (this.mpvProcess === player) this.mpvProcess = null;
+      this.onComplete();
+    };
 
-    this.mpvProcess.stderr.on('data', (data) => {
+    player.stderr.on('data', (data) => {
       console.error(`[MPV ${this.id}]: ${data.toString()}`);
     });
 
-    this.mpvProcess.stdout.on('data', (data) => {
+    player.stdout.on('data', (data) => {
       //console.info(`[MPV ${this.id}]: ${data.toString()}`);
     });
 
-    this.mpvProcess.on('close', (code) => {
+    player.on('error', error => {
+      console.error(`[AudioPlugin] Failed to start MPV for cue ${this.id}:`, error);
+      finish();
+    });
+
+    player.on('close', (code) => {
       console.warn(`[AudioPlugin] MPV closed (Exit Code: ${code})`);
-      this.mpvProcess = null;
-      this.onComplete();
+      finish();
     });
   }
 
   async stop() {
     console.log(`[AudioPlugin] Stopping all instances of cue ${this.id}`);
+    if (!this.mpvProcess || !this.mpvProcess.pid) return;
     kill(this.mpvProcess.pid, 'SIGTERM', (err) => {
       if (err) console.error(`Error stopping process:`, err);
     });

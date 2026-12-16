@@ -232,9 +232,9 @@ class BasePlugin {
 
   async triggerResume() {
     if (this.pausedAt) {
-      let newDelay = ((this.delay / 1000) - (this.pausedAt - this.triggeredAt)) * 1000;
-      console.log(`[${this.name}] delay was ${this.delay}ms, newDelay is ${newDelay}ms`)
-      this.triggeredAt = Date.now() + (newDelay - this.delay) / 1000;
+      const elapsed = Math.max(0, this.pausedAt - this.triggeredAt);
+      const newDelay = Math.max(0, this.delay - elapsed);
+      this.triggeredAt = Date.now() - elapsed;
       this.timeoutid = setTimeout(() => this._executeStart(), newDelay);
       this.pausedAt = null;
     } else {

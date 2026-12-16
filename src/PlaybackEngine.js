@@ -13,6 +13,7 @@ class PlaybackEngine extends EventEmitter {
     this.fullscreenNum = null;
     this.blackout = new Blackout(this);
     this.LastCue = 0;
+    this.peakInterval = null;
   }
 
   toggleFullscreen(Active=true, ScrennNum = 1) {
@@ -161,18 +162,25 @@ class PlaybackEngine extends EventEmitter {
   }
 
   startPeakBroadcast() {
-    if (wss) return;
+    if (!this.wss || this.peakInterval) return;
     this.peakInterval = setInterval(() => {
-      this.wss.broadcastPeakLevels({ type: 'heartbeat' });
+      this.broadcastPeakLevels([]);
     }, 250);
   }
 
-  broadcastPeakLevels(payload) {
+  stopPeakBroadcast() {
+    if (!this.peakInterval) return;
+    clearInterval(this.peakInterval);
+    this.peakInterval = null;
+  }
+
+  broadcastPeakLevels(payload = []) {
+    if (!this.wss) return;
+    const levels = [...payload];
     this.activeCues.forEach(cue => {
-      payload.push({ cue: cue.id, peaks: cue.peakValue, volume: cue.volume });
+      levels.push({ cue: cue.id, peaks: cue.peakValue, volume: cue.volume });
     });
-    const message = JSON.stringify({ event: audio_peak, timestamp: Date.now(), payload : payload });
-    this.wss.broadcast(message);
+    this.wss.broadcast({ event: 'audio_peak', timestamp: Date.now(), payload: levels });
   }
 }
 

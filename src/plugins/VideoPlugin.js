@@ -11,6 +11,7 @@ class VideoPlugin extends BasePlugin {
     super(config);
     this._file = config.file;
     this.muted = Boolean(config.muted);
+    this.subtitles = Boolean(config.subtitles);
     this.mpvProcess = null;
     this.peakValue = null;
     this.ipcPath = null;
@@ -62,6 +63,7 @@ class VideoPlugin extends BasePlugin {
     const extraArgs = [];
     if (this.loop) extraArgs.push('--loop=inf');
     if (this.muted) extraArgs.push('--no-audio');
+    extraArgs.push(this.subtitles ? '--sid=auto' : '--sid=no');
 
     if (this.engine.isFullscreen) {
       extraArgs.push('--fullscreen');
@@ -77,30 +79,43 @@ class VideoPlugin extends BasePlugin {
 
     console.log(`[VideoPlugin] cue:${this.id} set ipcPath:${this.ipcPath}`)
     
-    this.mpvProcess = spawn('mpv', [
+    const player = spawn('mpv', [
       resolvedFile,
       '--quiet', '--force-window=yes', '--ontop',
       `--input-ipc-server=${this.ipcPath}`,
       ...extraArgs
     ]);
+    this.mpvProcess = player;
+    let completed = false;
+    const finish = () => {
+      if (completed) return;
+      completed = true;
+      if (this.mpvProcess === player) this.mpvProcess = null;
+      this.onComplete();
+    };
     
-    this.mpvProcess.stderr.on('data', (data) => {
+    player.stderr.on('data', (data) => {
       console.error(`[MPV ${this.id}]: ${data.toString()}`);
     });
 
-    this.mpvProcess.stdout.on('data', (data) => {
+    player.stdout.on('data', (data) => {
       //console.info(`[MPV ${this.id}]: ${data.toString()}`);
     });
 
-    this.mpvProcess.on('close', (code) => {
+    player.on('error', error => {
+      console.error(`[VideoPlugin] Failed to start MPV for cue ${this.id}:`, error);
+      finish();
+    });
+
+    player.on('close', (code) => {
       console.warn(`[VideoPlugin] MPV closed (Exit Code: ${code})`);
-      this.mpvProcess = null;
-      this.onComplete();
+      finish();
     });
   }
 
   async stop() { 
     console.log(`[VideoPlugin] Stopping all instances of cue ${this.id}`);
+    if (!this.mpvProcess || !this.mpvProcess.pid) return;
     kill(this.mpvProcess.pid, 'SIGTERM', (err) => {
       if (err) console.error(`Error stopping process:`, err);
     });
@@ -135,6 +150,7 @@ class VideoPlugin extends BasePlugin {
       ...output,
       file: this._file,
       muted: this.muted,
+      subtitles: this.subtitles,
       loop: this.loop,
     };
   }
@@ -197,7 +213,8 @@ class VideoPlugin extends BasePlugin {
           fields: [
             { key: 'file', label: 'Video File', type: 'filePicker', accept: 'video/*' },
             { key: 'loop', label: 'Loop Video', type: 'toggle' },
-            { key: 'muted', label: 'Muted', type: 'toggle' }
+            { key: 'muted', label: 'Muted', type: 'toggle' },
+            { key: 'subtitles', label: 'Enable Subtitles', type: 'toggle' }
           ],
         },
         {

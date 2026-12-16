@@ -1,0 +1,119 @@
+const assert = require('assert').strict;
+const BasePlugin = require('../src/BasePlugin');
+const { test, withFakeClock } = require('./support');
+
+test('BasePlugin applies cue defaults and serializes configured values', () => {
+  const cue = new BasePlugin({
+    id: 'cue-1',
+    type: 'AudioPlugin',
+    name: 'Intro',
+    triggerType: 'after_previous',
+    delay: '1500ms',
+    loop: true,
+    duration: 12,
+  });
+
+  assert.equal(cue.id, 'cue-1');
+  assert.equal(cue.type, 'AudioPlugin');
+  assert.equal(cue.name, 'Intro');
+  assert.equal(cue.delay, 1500);
+  assert.equal(cue.loop, true);
+  assert.equal(cue.duration, 12);
+  assert.deepEqual(cue.serialize(), {
+    id: 'cue-1',
+    type: 'AudioPlugin',
+    name: 'Intro',
+    triggerType: 'after_previous',
+    delay: 1500,
+    loop: true,
+    stopVideo: undefined,
+    stopAudio: undefined,
+    duration: 12,
+    feeds: { audio: true, video: true },
+  });
+});
+
+test('BasePlugin resolves relative assets from stack context and preserves absolute paths', () => {
+  const cue = new BasePlugin();
+  cue.setStackContext({ mediaRoot: 'C:\\shows\\media', showRoot: 'C:\\shows' });
+
+  assert.equal(cue.resolveMediaAsset('intro.mp4'), 'C:\\shows\\media\\intro.mp4');
+  assert.equal(cue.resolveMediaAsset('C:\\assets\\clip.mp4'), 'C:\\assets\\clip.mp4');
+  assert.equal(cue.resolveMediaAsset(''), '');
+});
+
+test('BasePlugin exposes editable general fields and config accessors', () => {
+  const cue = new BasePlugin({ name: 'Before' });
+  const generalTab = cue.getUiConfig().tabs[0];
+
+  assert.equal(generalTab.label, 'General');
+  assert.deepEqual(generalTab.fields.map(field => field.key), [
+    'name', 'stopVideo', 'stopAudio', 'triggerType', 'duration', 'delay',
+  ]);
+  cue.setConfigFields('name', 'After');
+  assert.equal(cue.getConfigFields('name'), 'After');
+});
+
+test('BasePlugin registers with an engine and starts after stop signals', async () => {
+  const events = [];
+  class ProbePlugin extends BasePlugin {
+    async start() {
+      events.push('start');
+      return 'started';
+    }
+  }
+
+  const cue = new ProbePlugin({ stopAudio: true, stopVideo: true });
+  cue.setEngine({
+    registerCue(registeredCue) {
+      events.push(registeredCue === cue ? 'register' : 'wrong cue');
+    },
+    stopAllAudio() {
+      events.push('stop audio');
+    },
+    stopAllVideo() {
+      events.push('stop video');
+    },
+    notifyCueStarted(startedCue) {
+      events.push(startedCue === cue ? 'started' : 'wrong cue');
+    },
+  });
+
+  assert.equal(await cue._executeStart(), 'started');
+  assert.deepEqual(events, ['register', 'stop audio', 'stop video', 'started', 'start']);
+  assert.ok(cue.startedAt);
+});
+
+test('BasePlugin schedules linked cues using the configured millisecond delay', async () => {
+  await withFakeClock(async ({ scheduled, setNow }) => {
+    const cue = new BasePlugin({ triggerType: 'with_previous', delay: 750 });
+    setNow(4000);
+
+    await cue.previousStarted();
+
+    assert.equal(scheduled.length, 1);
+    assert.equal(scheduled[0].delay, 750);
+    assert.equal(cue.triggeredAt, 4000);
+  });
+});
+
+test('BasePlugin resumes a paused delayed cue with only the remaining delay', async () => {
+  await withFakeClock(async ({ scheduled, cleared, setNow }) => {
+    const cue = new BasePlugin({ delay: 5000 });
+    cue.timeoutid = { pending: true };
+    cue.triggeredAt = 1000;
+
+    setNow(3000);
+    await cue.triggerPause();
+    assert.equal(cue.pausedAt, 3000);
+    assert.deepEqual(cleared, [{ pending: true }]);
+
+    setNow(5000);
+    await cue.triggerResume();
+
+    assert.equal(scheduled.length, 1);
+    assert.equal(scheduled[0].delay, 3000);
+    assert.equal(cue.triggeredAt, 3000);
+    assert.equal(cue.pausedAt, null);
+  });
+});

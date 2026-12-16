@@ -10,6 +10,7 @@
 - **Format .stack** : Archive complète (ZIP) contenant le fichier `show.json` et les médias associés.
 - **Auto-Pruning** : Lors de l'enregistrement, le système n'inclut que les médias réellement utilisés dans les Cues pour optimiser la taille des fichiers.
 - **Sélecteur de fichiers** : Upload direct de fichiers via l'interface vers le dossier média de la stack.
+- **Flux réseau et vidéos en ligne** : `StreamPlugin` lit les URL prises en charge par MPV, y compris les vidéos YouTube via yt-dlp.
 
 ### Moteur de Playback (Engine)
 - **Chaînage intelligent** :
@@ -55,6 +56,10 @@ Accédez à l'interface sur : `http://localhost:3000`
 Vous pouvez y acceder (Verifiez votre firewall) a distance via l'ip de votre server.
 
 Les medias se jouent sur le server, pas sur le client.
+
+## Tests
+
+Lancer les tests avec `npm test`. Les processus MPV et les appels ffprobe sont simulés; les routes API et le rendu UI sont testés localement. Aucun média ni service externe n'est nécessaire.
 
 ---
 

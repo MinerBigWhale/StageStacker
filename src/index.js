@@ -6,14 +6,13 @@ const WebSocket = require('ws');
 const http = require('http');
 const StackManager = require('./StackManager');
 const PlaybackEngine = require('./PlaybackEngine');
-const AudioPlugin = require('./plugins/AudioPlugin');
-const VideoPlugin = require('./plugins/VideoPlugin');
 const si = require('systeminformation');
-const BlankPlugin = require('./plugins/BlankPlugin');
 
 let ipaddresses = [];
-let ipinterval = setInterval(getNetworkInformation, 60000);
-getNetworkInformation();
+if (require.main === module) {
+  setInterval(getNetworkInformation, 60000);
+  getNetworkInformation();
+}
 
 async function getNetworkInformation() {
   const interfaces = await si.networkInterfaces();
@@ -44,9 +43,12 @@ let extractDir = null;
 
 // Register cue classes
 StackManager.registerCueClasses({
-  AudioPlugin,
-  VideoPlugin,
-  BlankPlugin
+  AudioPlugin: require('./plugins/AudioPlugin'),
+  VideoPlugin: require('./plugins/VideoPlugin'),
+  ImagePlugin: require('./plugins/ImagePlugin'),
+  StreamPlugin: require('./plugins/StreamPlugin'),
+  StopPlugin: require('./plugins/StopPlugin'),
+  // BlankPlugin: require('./plugins/BlankPlugin'),
 });
 
 
@@ -74,9 +76,10 @@ WebSocket.Server.prototype.broadcast = function(message) {
  * STACK MANAGEMENT ROUTES
  */
 
-extractDir = path.join(__dirname, '../.temp/stack-extract');
-loadedStack =  StackManager.loadShowFromTemp(extractDir);
-if (loadedStack){    
+if (require.main === module) {
+  extractDir = path.join(__dirname, '../.temp/stack-extract');
+  loadedStack = StackManager.loadShowFromTemp(extractDir);
+  if (loadedStack) {
     engine.setContext(loadedStack); 
     loadedStack.cues.forEach(cue => engine.registerCue(cue));
 
@@ -88,6 +91,7 @@ if (loadedStack){
     };
     
     wss.broadcast({ type: 'stack:loaded', data: payload});
+  }
 }
 
 app.post('/api/stack/new', async (req, res) => {
@@ -205,7 +209,21 @@ app.post('/api/stack/save/', async (req, res) => {
 app.get('/api/stack/cues/:cueId/uiconfig', (req, res) => {
   const cue = loadedStack?.cues.find(c => c.id === req.params.cueId);
   if (!cue) return res.status(404).send('Cue not found');
-  res.json({ success: true, config: cue.getUiConfig() });
+  const config = cue.getUiConfig();
+  for (const tab of config.tabs) {
+    for (const field of tab.fields) {
+      field.value = cue.getConfigFields(field.key);
+    }
+  }
+  res.json({ success: true, config });
+});
+
+app.get('/api/plugins', (req, res) => {
+  const plugins = Object.entries(StackManager.cueClasses).map(([type, PluginClass]) => {
+    const plugin = new PluginClass({ type });
+    return { type, icon: plugin.getUiIcon() };
+  });
+  res.json({ success: true, plugins });
 });
 
 app.post('/api/stack/upload', (req, res, next) => {
@@ -409,21 +427,21 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Internal server error', message: err.message });
 });
 
-// Start the server
-server.listen(PORT, () => {
-  console.log(`Stage Stacker running on http://localhost:${PORT}`);
-  console.log(`WebSocket available at ws://localhost:${PORT}`);
-  console.log(`API Documentation at http://localhost:${PORT}/api`);
-  setTimeout(() => { console.log(JSON.stringify(ipaddresses)); },5000);
-});
-
-// Graceful shutdown
-process.on('SIGTERM', () => {
-  console.log('SIGTERM received, shutting down gracefully...');
-  server.close(() => {
-    console.log('Server shut down');
-    process.exit(0);
+if (require.main === module) {
+  server.listen(PORT, '0.0.0.0',  () => {
+    console.log(`Stage Stacker running on http://localhost:${PORT}`);
+    console.log(`WebSocket available at ws://localhost:${PORT}`);
+    console.log(`API Documentation at http://localhost:${PORT}/api`);
+    setTimeout(() => { console.log(JSON.stringify(ipaddresses)); },5000);
   });
-});
+
+  process.on('SIGTERM', () => {
+    console.log('SIGTERM received, shutting down gracefully...');
+    server.close(() => {
+      console.log('Server shut down');
+      process.exit(0);
+    });
+  });
+}
 
 module.exports = app;

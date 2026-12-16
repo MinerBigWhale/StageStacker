@@ -101,6 +101,27 @@ async function addCue(type) {
     });
 }
 
+async function loadPluginButtons() {
+    const response = await fetch('/api/plugins');
+    if (!response.ok) throw new Error(`Failed to load plugins: ${response.status}`);
+
+    const data = await response.json();
+    if (!data.success) throw new Error('The server could not load plugins.');
+
+    const controls = document.getElementById('plugin-controls');
+    controls.replaceChildren();
+    data.plugins.forEach(({ type, icon }) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'plugin-add-button';
+        button.textContent = icon;
+        button.title = `Add ${type} cue`;
+        button.setAttribute('aria-label', `Add ${type} cue`);
+        button.addEventListener('click', () => addCue(type));
+        controls.appendChild(button);
+    });
+}
+
 async function moveCue(index, direction) {
     const from = index;
     const to = index + direction;
@@ -327,56 +348,57 @@ async function loadConfig(cueId) {
     `;
 
     config.tabs.forEach((tab, i) => {
-    const pane = document.getElementById(`pane-${cueId}-${i}`);
-    
-    tab.fields.forEach(async field => {
-        const valRes = await fetch(`/api/stack/cues/${cueId}/config/${field.key}`);
-        const { value } = await valRes.json();
+        const pane = document.getElementById(`pane-${cueId}-${i}`);
 
-        switch (field.key) {
-            case 'name':
-                const nameField = document.querySelector(`[data-id="${cueId}"].name-field.value`);
-                if (nameField) {
-                    nameField.innerHTML = `${value}`;
-                    nameField.dataset.value = value;
-                }
-                break;
-            case 'triggerType':
-                const triggerField = document.querySelector(`[data-id="${cueId}"].triggertype-field`);
-                if (triggerField) {
-                    triggerField.innerText = value;
-                    triggerField.dataset.value = value;
-                }
-                break;
-            case 'delay':
-                const delayField = document.querySelector(`[data-id="${cueId}"].delay-field`);
-                if (delayField) {
-                    delayField.innerText = formatMs(value);
-                    delayField.dataset.value = Math.ceil(value / 1000);
-                }
-                break;
-            case 'duration':
-                const durationField = document.querySelector(`[data-id="${cueId}"].duration-field`);
-                if (durationField) {
-                    durationField.innerText = formatMs(Math.round(value * 1000));
-                    durationField.dataset.value = Math.round(value);
-                }
-                break;
-        }
+        tab.fields.forEach(field => {
+            const value = field.value;
 
-    
-        const group = document.createElement('div');
-        group.className = 'field-group';
-        group.innerHTML = `<label>${field.label}</label>`;
-        
-        // Appel de la fonction centralisée
-        const inputElement = createField(cueId, field, value);
-        group.appendChild(inputElement);
-        pane.appendChild(group);
+            switch (field.key) {
+                case 'name': {
+                    const nameField = document.querySelector(`[data-id="${cueId}"].name-field .value`);
+                    if (nameField) {
+                        nameField.textContent = value;
+                        nameField.dataset.value = value;
+                    }
+                    break;
+                }
+                case 'triggerType': {
+                    const triggerField = document.querySelector(`[data-id="${cueId}"].triggertype-field`);
+                    if (triggerField) {
+                        triggerField.textContent = value;
+                        triggerField.dataset.value = value;
+                    }
+                    break;
+                }
+                case 'delay': {
+                    const delayField = document.querySelector(`[data-id="${cueId}"].delay-field`);
+                    if (delayField) {
+                        delayField.textContent = formatMs(value);
+                        delayField.dataset.value = Math.ceil(value / 1000);
+                    }
+                    break;
+                }
+                case 'duration': {
+                    const durationField = document.querySelector(`[data-id="${cueId}"].duration-field`);
+                    if (durationField) {
+                        durationField.textContent = formatMs(Math.round(value * 1000));
+                        durationField.dataset.value = Math.round(value);
+                    }
+                    break;
+                }
+            }
 
-        getTiming();
+            const group = document.createElement('div');
+            group.className = 'field-group';
+            const label = document.createElement('label');
+            label.textContent = field.label;
+            group.appendChild(label);
+            group.appendChild(createField(cueId, field, value));
+            pane.appendChild(group);
+        });
     });
-});
+
+    getTiming();
 }
 
 function getTiming() {
@@ -481,6 +503,7 @@ function createField(cueId, field, currentValue) {
             
             fileInput = document.createElement('input');
             fileInput.type = 'file';
+            fileInput.accept = field.accept || '';
             fileInput.onchange = (e) => uploadFile(e, cueId, field.key);
 
             wrapper.appendChild(textInput);
@@ -531,4 +554,5 @@ async function triggerNextCue() { await fetch('/api/engine/next', { method: 'POS
 async function pauseAllCues() { await fetch('/api/engine/pause', { method: 'POST' }); }
 async function resumeAllCues() { await fetch('/api/engine/resume', { method: 'POST' }); }
 
+loadPluginButtons().catch(error => console.error('Failed to load plugin buttons:', error));
 fetchStacks();
