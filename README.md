@@ -33,25 +33,57 @@
 
 ## Prérequis
 
-*   **Node.js** (v16+) Permet d'executer le code
-*   **MPV Player** (Installé et ajouté au PATH système) Player utilisé par les Plugin fourni
-*   **FFmpeg / FFprobe** (Installé et ajouté au PATH système) Utilisé pour obtenir les informations des médias
-*   **yt-dlp** (Installé et ajouté au PATH système) Utilisé pour lire des video ou des stream en ligne
+Stage Stacker nécessite les outils système suivants, accessibles depuis le `PATH` :
 
-Vous pouvez installer tous les prérequis en une commande ```choco install git nodejs-lts mpv ffmpeg yt-dlp -y```
+- **Node.js 16 ou plus récent** et npm, pour exécuter le serveur et installer ses dépendances.
+- **MPV**, utilisé pour lire les médias.
+- **FFmpeg et FFprobe**, utilisés pour lire les métadonnées des médias.
+- **yt-dlp**, utilisé par MPV pour lire les vidéos en ligne, notamment YouTube.
+- **Git**, uniquement nécessaire pour cloner le dépôt avec les commandes ci-dessous.
+
+### Windows
+
+Dans PowerShell, installez les outils avec WinGet :
+
+```powershell
+winget install --id Git.Git --exact --accept-source-agreements --accept-package-agreements
+winget install --id OpenJS.NodeJS.LTS --exact --accept-source-agreements --accept-package-agreements
+winget install --id shinchiro.mpv --exact --accept-source-agreements --accept-package-agreements
+winget install --id Gyan.FFmpeg --exact --accept-source-agreements --accept-package-agreements
+winget install --id yt-dlp.yt-dlp --exact --accept-source-agreements --accept-package-agreements
+```
+
+Fermez puis rouvrez le terminal afin de recharger le `PATH`.
+
+### Linux (Debian / Ubuntu)
+
+Dans un terminal, installez les outils avec APT :
+
+```bash
+sudo apt update
+sudo apt install -y git nodejs npm mpv ffmpeg yt-dlp
+```
+
+Vérifiez que `node --version` indique Node.js 16 ou plus récent. Si la version fournie par votre distribution est plus ancienne, installez une version Node.js plus récente depuis une source APT adaptée à votre distribution avant de continuer.
 
 ---
 
 ## Installation & Lancement
 
 ```bash
-# 1. Cloner le projet
+# Cloner le projet
 git clone https://github.com/MinerBigWhale/StageStacker.git
+cd StageStacker
 
-# 2. Installer les dépendances
-npm install
+# Installer les dépendances JavaScript à partir du lockfile
+npm ci
+
+# Démarrer le serveur
 npm start
 ```
+
+Avant le démarrage, vérifiez que les exécutables sont accessibles : `node --version`, `npm --version`, `mpv --version`, `ffmpeg -version`, `ffprobe -version` et `yt-dlp --version`.
+
 Accédez à l'interface sur : `http://localhost:3000`
 Vous pouvez y acceder (Verifiez votre firewall) a distance via l'ip de votre server.
 
