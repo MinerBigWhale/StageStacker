@@ -38,11 +38,11 @@ socket.onmessage = (event) => {
     }
     if (data.type === 'cue:started'){
         const cueRow = document.getElementById(`row-${data.id}`);
-        cueRow.classList.add('cue-playing');
+        cueRow?.classList.add('cue-playing');
     }
     if (data.type === 'cue:complete' || data.type === 'cue:stop'){
         const cueRow = document.getElementById(`row-${data.id}`);
-        cueRow.classList.remove('cue-playing');
+        cueRow?.classList.remove('cue-playing');
     }
     if (data.type === 'stack:loaded'){
         renderShow(data.data);
@@ -63,39 +63,6 @@ socket.onmessage = (event) => {
             loadConfig(data.cue.id);
         }
     }
-    /*if (data.event === 'audio_peak') {
-        const activeIds = payload.map(p => p.cue);
-
-        payload.forEach(item => {
-            let container = document.getElementById(`vu-cont-${item.cue}`);
-            
-            // Create the VU meter if it does not exist.
-            if (!container) {
-                container = document.createElement('div');
-                container.id = `vu-cont-${item.cue}`;
-                container.className = 'vu-meter-container';
-                container.innerHTML = `
-                    <div class="vu-label">Cue ${item.cue}</div>
-                    <div class="vu-track"><div class="vu-fill"></div></div>
-                `;
-                audioMonitor.appendChild(container);
-            }
-
-            // Update the meter bar.
-            const fill = container.querySelector('.vu-fill');
-            const level = (item.peaks || 0) * 100;
-            fill.style.width = `${level}%`;
-            
-            // Use red when the signal is clipping (> 0.9).
-            fill.style.backgroundColor = item.peaks > 0.9 ? '#ff4d4d' : '#28a745';
-        });
-
-        // Remove meters for cues that have finished playing.
-        Array.from(audioMonitor.children).forEach(child => {
-            const id = child.id.replace('vu-cont-', '');
-            if (!activeIds.includes(id)) child.remove();
-        });
-    }*/
 }
 
 async function addCue(type) {
@@ -184,12 +151,26 @@ async function handleFullscreenToggle() {
 async function fetchStacks() {
     const res = await fetch('/api/stack/load');
     const data = await res.json();
-    stackListEl.innerHTML = data.stacks.map(name => 
-        `<div class="stack-item" onclick="loadStack('${name}')">
-            <span class="stack-name">${name}</span>
-            <div class="stack-item-delete" onclick="deleteStack(event, '${name}')">✕</div>
-        </div>`
-    ).join(' ');
+    stackListEl.replaceChildren();
+    data.stacks.forEach(name => {
+        const item = document.createElement('div');
+        item.className = 'stack-item';
+        item.addEventListener('click', () => loadStack(name));
+
+        const stackName = document.createElement('span');
+        stackName.className = 'stack-name';
+        stackName.textContent = name;
+
+        const deleteButton = document.createElement('button');
+        deleteButton.type = 'button';
+        deleteButton.className = 'stack-item-delete';
+        deleteButton.textContent = '✕';
+        deleteButton.setAttribute('aria-label', `Delete ${name}`);
+        deleteButton.addEventListener('click', event => deleteStack(event, name));
+
+        item.append(stackName, deleteButton);
+        stackListEl.appendChild(item);
+    });
 
     refreshUI();
 
@@ -207,7 +188,7 @@ async function refreshUI  () {
 function deleteStack(event, name) {
     event.stopPropagation(); 
     if(confirm(`Delete ${name}?`)) {
-        fetch(`/api/stack/delete/${name}`, { method: 'DELETE' })
+        fetch(`/api/stack/delete/${encodeURIComponent(name)}`, { method: 'DELETE' })
         .then(res => res.json())
         .then(data => {
             if (data.success) {
@@ -263,7 +244,7 @@ async function saveStack() {
 
 async function loadStack(name) {
     statusEl.innerText = "Loading...";
-    const res = await fetch(`/api/stack/load/${name}`);
+    const res = await fetch(`/api/stack/load/${encodeURIComponent(name)}`);
     const data = await res.json();
     if (data.success) {
         renderShow(data);
@@ -286,21 +267,35 @@ function formatMs(ms) {
 }
 
 function renderShow(data) {
-    cuesContainer.innerHTML = '';
+    cuesContainer.replaceChildren();
     const showInfo   = document.getElementById('show-info');
     const showName = data.showConfig.name || '';
     const filename = data.showConfig.filename || '';
     showInfo.dataset.showName = showName;
     showInfo.dataset.filename = filename;
-    showInfo.innerHTML = `<h2>${showName}</h2> <span>${filename}</span>`;
+    const heading = document.createElement('h2');
+    heading.textContent = showName;
+    const fileLabel = document.createElement('span');
+    fileLabel.textContent = filename;
+    showInfo.replaceChildren(heading, fileLabel);
 
     data.cues.forEach((cue, index) => renderCue(cue, index));
+}
+
+function createCueButton(className, label, title, onClick) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = className;
+    button.textContent = label;
+    button.title = title;
+    button.addEventListener('click', onClick);
+    return button;
 }
 
 function renderCue(cue, index= 0) {
     let row = document.getElementById(`row-${cue.id}`);
 
-    if (row == undefined) {
+    if (!row) {
         row = document.createElement('div');
         row.className = 'cue-grid-row';
         row.id = `row-${cue.id}`;
@@ -309,56 +304,112 @@ function renderCue(cue, index= 0) {
         config.className = 'config-wrapper';
         config.id = `config-${cue.id}`;
 
-        row.innerHTML = `
-        <div data-id="${cue.id}" data-index="${index}" class="index-field" style="display:flex; flex-direction:row; gap: 10px;">
-            <div style="display:flex; flex-direction:column; gap: 0;">
-            <button class="btn-secondary cue-move-button" style="height: 20px; padding: 0 10px;" onclick="moveCue(${index}, -1)">↑</button>
-            <button class="btn-secondary cue-move-button" style="height:20px; padding: 0 10px;" onclick="moveCue(${index}, 1)">↓</button>
-            </div>
-            <span style="align-self:center">${index + 1}</span>
-        </div>
-        <div data-id="${cue.id}" data-value="${cue.name}" class="name-field">${cue.icon} <strong class='value'>${cue.name}</strong></div>
-        <div data-id="${cue.id}" data-value="${cue.triggerType}" class="triggertype-field">${cue.triggerType}</div>
-        <div data-id="${cue.id}" data-value="${cue.duration}" class="duration-field">00:00.0</div>
-        <div data-id="${cue.id}" data-value="${Math.ceil(cue.delay/1000)}" class="delay-field">${formatMs(cue.delay)}</div>
-        <div>
-            <button class="btn-inline-play" onclick="triggerCue('${cue.id}')">▶</button>
-            <button class="btn-inline-edit" onclick="toggleConfig('${cue.id}')">⚙</button>
-            <button class="btn-inline-delete" onclick="deleteCue('${cue.id}')">✕</button>
-        </div>
-        <div class="waterfall-cell"><div data-index="${index}" data-begin=0 data-end=0 data-id="${cue.id}" class="waterfall-bar" style="left:0; width:0; background-color:${cue.color}"></div></div>
-        `;
-        
-        cuesContainer.appendChild(row);
-        cuesContainer.appendChild(config);
+        const indexField = document.createElement('div');
+        indexField.className = 'index-field';
+        indexField.style.display = 'flex';
+        indexField.style.flexDirection = 'row';
+        indexField.style.gap = '10px';
 
-    } else {
-        index = row.querySelector(".index-field").dataset.index
-        row.innerHTML = `
-        <div data-id="${cue.id}" data-index="${index}" class="index-field" style="display:flex; flex-direction:row; gap: 10px;">
-            <div style="display:flex; flex-direction:column; gap: 0;">
-            <button class="btn-secondary cue-move-button" style="height: 20px; padding: 0 10px;" onclick="moveCue(${index}, -1)">↑</button>
-            <button class="btn-secondary cue-move-button" style="height:20px; padding: 0 10px;" onclick="moveCue(${index}, 1)">↓</button>
-            </div>
-            <span style="align-self:center">${index + 1}</span>
-        </div>
-        <div data-id="${cue.id}" data-value="${cue.name}" class="name-field">${cue.icon} <strong class='value'>${cue.name}</strong></div>
-        <div data-id="${cue.id}" data-value="${cue.triggerType}" class="triggertype-field">${cue.triggerType}</div>
-        <div data-id="${cue.id}" data-value="${cue.duration}" class="duration-field">00:00.0</div>
-        <div data-id="${cue.id}" data-value="${Math.ceil(cue.delay/1000)}" class="delay-field">${formatMs(cue.delay)}</div>
-        <div>
-            <button class="btn-inline-play" onclick="triggerCue('${cue.id}')">▶</button>
-            <button class="btn-inline-edit" onclick="toggleConfig('${cue.id}')">⚙</button>
-            <button class="btn-inline-delete" onclick="deleteCue('${cue.id}')">✕</button>
-        </div>
-        <div class="waterfall-cell"><div data-index="${index}" data-begin=0 data-end=0 data-id="${cue.id}" class="waterfall-bar" style="left:0; width:0; background-color:${cue.color}"></div></div>
-        `;
+        const moveButtons = document.createElement('div');
+        moveButtons.style.display = 'flex';
+        moveButtons.style.flexDirection = 'column';
+        moveButtons.append(
+            createCueButton('btn-secondary cue-move-button', '↑', 'Move cue up', () => {
+                moveCue(Number(indexField.dataset.index), -1);
+            }),
+            createCueButton('btn-secondary cue-move-button', '↓', 'Move cue down', () => {
+                moveCue(Number(indexField.dataset.index), 1);
+            })
+        );
+        moveButtons.querySelectorAll('button').forEach(button => {
+            button.style.height = '20px';
+            button.style.padding = '0 10px';
+        });
+
+        const orderLabel = document.createElement('span');
+        orderLabel.className = 'cue-order';
+        orderLabel.style.alignSelf = 'center';
+        indexField.append(moveButtons, orderLabel);
+
+        const nameField = document.createElement('div');
+        nameField.className = 'name-field';
+        const cueIcon = document.createElement('span');
+        cueIcon.className = 'cue-icon';
+        const cueName = document.createElement('strong');
+        cueName.className = 'value';
+        nameField.append(cueIcon, document.createTextNode(' '), cueName);
+
+        const triggerField = document.createElement('div');
+        triggerField.className = 'triggertype-field';
+        const durationField = document.createElement('div');
+        durationField.className = 'duration-field';
+        durationField.textContent = '00:00.0';
+        const delayField = document.createElement('div');
+        delayField.className = 'delay-field';
+
+        const actions = document.createElement('div');
+        actions.append(
+            createCueButton('btn-inline-play', '▶', 'Start cue', () => triggerCue(cue.id)),
+            createCueButton('btn-inline-edit', '⚙', 'Edit cue', () => toggleConfig(cue.id)),
+            createCueButton('btn-inline-delete', '✕', 'Delete cue', () => deleteCue(cue.id))
+        );
+
+        const waterfallCell = document.createElement('div');
+        waterfallCell.className = 'waterfall-cell';
+        const waterfallBar = document.createElement('div');
+        waterfallBar.className = 'waterfall-bar';
+        waterfallCell.appendChild(waterfallBar);
+
+        row.append(
+            indexField,
+            nameField,
+            triggerField,
+            durationField,
+            delayField,
+            actions,
+            waterfallCell
+        );
+        cuesContainer.append(row, config);
     }
 
-    row.dataset.type = cue.type;
+    const indexField = row.querySelector('.index-field');
+    indexField.dataset.id = cue.id;
+    indexField.dataset.index = String(index);
+    row.querySelector('.cue-order').textContent = String(index + 1);
+
+    const nameField = row.querySelector('.name-field');
+    nameField.dataset.id = cue.id;
+    nameField.dataset.value = cue.name || '';
+    nameField.querySelector('.cue-icon').textContent = cue.icon || '';
+    nameField.querySelector('.value').textContent = cue.name || '';
+
+    const triggerField = row.querySelector('.triggertype-field');
+    triggerField.dataset.id = cue.id;
+    triggerField.dataset.value = cue.triggerType || '';
+    triggerField.textContent = cue.triggerType || '';
+
+    const durationField = row.querySelector('.duration-field');
+    durationField.dataset.id = cue.id;
+    durationField.dataset.value = String(cue.duration ?? 0);
+
+    const delayField = row.querySelector('.delay-field');
+    delayField.dataset.id = cue.id;
+    delayField.dataset.value = String(Math.ceil((Number(cue.delay) || 0) / 1000));
+    delayField.textContent = formatMs(cue.delay);
+
+    const waterfallBar = row.querySelector('.waterfall-bar');
+    waterfallBar.dataset.index = String(index);
+    waterfallBar.dataset.begin = '0';
+    waterfallBar.dataset.end = '0';
+    waterfallBar.dataset.id = cue.id;
+    waterfallBar.style.left = '0';
+    waterfallBar.style.width = '0';
+    waterfallBar.style.backgroundColor = cue.color || '';
+
+    row.dataset.type = cue.type || '';
     row.dataset.stopVideo = String(Boolean(cue.stopVideo));
     updateOnAirConfigurationLock();
-    setTimeout(() => loadConfig(cue.id), 1000); 
+    setTimeout(() => loadConfig(cue.id), 1000);
 }
 
 async function toggleConfig(cueId) {
@@ -372,44 +423,66 @@ async function toggleConfig(cueId) {
 } 
 
 async function loadConfig(cueId) {
-
     const panel = document.getElementById(`config-${cueId}`);
-    
-    panel.innerHTML = 'Loading...';
+    if (!panel) return;
+    panel.textContent = 'Loading...';
 
-    const res = await fetch(`/api/stack/cues/${cueId}/uiconfig`);
+    const res = await fetch(`/api/stack/cues/${encodeURIComponent(cueId)}/uiconfig`);
+    if (!res.ok) throw new Error(`Failed to load cue configuration (${res.status})`);
     const { config } = await res.json();
 
-    panel.innerHTML = `
-        <div class="tabs-nav">${config.tabs.map((t,i) => `<button class="tab-btn ${i===0?'active':''}" onclick="switchTab('${cueId}', ${i})">${t.label}</button>`).join('')}</div>
-        <div class="tabs-content">${config.tabs.map((t,i) => `<div id="pane-${cueId}-${i}" class="tab-pane ${i===0?'active':''}"></div>`).join('')}</div>
-    `;
+    panel.replaceChildren();
+    const tabsNav = document.createElement('div');
+    tabsNav.className = 'tabs-nav';
+    const tabsContent = document.createElement('div');
+    tabsContent.className = 'tabs-content';
+    const panes = [];
 
-    config.tabs.forEach((tab, i) => {
-        const pane = document.getElementById(`pane-${cueId}-${i}`);
+    config.tabs.forEach((tab, index) => {
+        const tabButton = document.createElement('button');
+        tabButton.type = 'button';
+        tabButton.className = `tab-btn${index === 0 ? ' active' : ''}`;
+        tabButton.textContent = tab.label;
+        tabButton.addEventListener('click', () => switchTab(cueId, index));
+        tabsNav.appendChild(tabButton);
+
+        const pane = document.createElement('div');
+        pane.id = `pane-${cueId}-${index}`;
+        pane.className = `tab-pane${index === 0 ? ' active' : ''}`;
+        panes.push(pane);
+        tabsContent.appendChild(pane);
+    });
+
+    panel.append(tabsNav, tabsContent);
+
+    const row = document.getElementById(`row-${cueId}`);
+    config.tabs.forEach((tab, index) => {
+        const pane = panes[index];
 
         tab.fields.forEach(field => {
             const value = field.value;
+            const displayValue = value ?? '';
+            const nameField = row?.querySelector('.name-field');
+            const triggerField = row?.querySelector('.triggertype-field');
+            const delayField = row?.querySelector('.delay-field');
+            const durationField = row?.querySelector('.duration-field');
 
             switch (field.key) {
                 case 'name': {
-                    const nameField = document.querySelector(`[data-id="${cueId}"].name-field .value`);
                     if (nameField) {
-                        nameField.textContent = value;
-                        nameField.dataset.value = value;
+                        nameField.querySelector('.value').textContent = displayValue;
+                        nameField.dataset.value = displayValue;
                     }
                     break;
                 }
                 case 'triggerType': {
-                    const triggerField = document.querySelector(`[data-id="${cueId}"].triggertype-field`);
                     if (triggerField) {
-                        triggerField.textContent = value;
-                        triggerField.dataset.value = value;
+                        triggerField.textContent = displayValue;
+                        triggerField.dataset.value = displayValue;
                     }
                     break;
                 }
                 case 'delay': {
-                    const delayField = document.querySelector(`[data-id="${cueId}"].delay-field`);
                     if (delayField) {
                         delayField.textContent = formatMs(value);
                         delayField.dataset.value = Math.ceil(value / 1000);
@@ -417,7 +490,6 @@ async function loadConfig(cueId) {
                     break;
                 }
                 case 'duration': {
-                    const durationField = document.querySelector(`[data-id="${cueId}"].duration-field`);
                     if (durationField) {
                         durationField.textContent = formatMs(Math.round(value * 1000));
                         durationField.dataset.value = Math.round(value);
@@ -534,23 +606,30 @@ function getTiming() {
 
 function switchTab(cueId, index) {
     const panel = document.getElementById(`config-${cueId}`);
-    panel.querySelectorAll('.tab-btn, .tab-pane').forEach(el => el.classList.remove('active'));
-    panel.querySelectorAll('.tab-btn')[index].classList.add('active');
-    panel.querySelectorAll('.tab-pane')[index].classList.add('active');
+    if (!panel) return;
+    const buttons = panel.querySelectorAll('.tabs-nav .tab-btn');
+    const panes = panel.querySelectorAll('.tab-pane');
+    if (!buttons[index] || !panes[index]) return;
+
+    buttons.forEach(button => button.classList.remove('active'));
+    panes.forEach(pane => pane.classList.remove('active'));
+    buttons[index].classList.add('active');
+    panes[index].classList.add('active');
 }
 
 const uploadFile = async (event, cueId, key) => {
     if (_isFullscreen) return;
     const file = event.target.files[0];
+    if (!file) return;
     const formData = new FormData();
     formData.append('file', file);
 
     const res = await fetch('/api/stack/upload', { method: 'POST', body: formData });
     const data = await res.json();
 
-    if (data.success) {
+    if (res.ok && data.success) {
         // 2. Update the cue configuration with the file name.
-        await fetch(`/api/stack/cues/${cueId}/config/${key}`, {
+        await fetch(`/api/stack/cues/${encodeURIComponent(cueId)}/config/${encodeURIComponent(key)}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ value: data.filename })
@@ -567,9 +646,13 @@ function createField(cueId, field, currentValue) {
     switch (field.type) {
         case 'select':
             input = document.createElement('select');
-            input.innerHTML = (field.options || []).map(opt => 
-                `<option value="${opt.value}" ${opt.value === currentValue ? 'selected' : ''}>${opt.label}</option>`
-            ).join('');
+            (field.options || []).forEach(optionConfig => {
+                const option = document.createElement('option');
+                option.value = optionConfig.value;
+                option.textContent = optionConfig.label;
+                option.selected = optionConfig.value === currentValue;
+                input.appendChild(option);
+            });
             break;
 
         case 'multiline':
@@ -602,7 +685,7 @@ function createField(cueId, field, currentValue) {
             textInput.value = currentValue || '';
             textInput.placeholder = "File name...";
             
-            fileInput = document.createElement('input');
+            const fileInput = document.createElement('input');
             fileInput.type = 'file';
             fileInput.accept = field.accept || '';
             fileInput.onchange = (e) => uploadFile(e, cueId, field.key);
@@ -642,7 +725,7 @@ function createField(cueId, field, currentValue) {
 
 async function updateValue(cueId, key, value) {
     if (_isFullscreen) return;
-    await fetch(`/api/stack/cues/${cueId}/config/${key}`, {
+    await fetch(`/api/stack/cues/${encodeURIComponent(cueId)}/config/${encodeURIComponent(key)}`, {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({ value })
@@ -650,7 +733,7 @@ async function updateValue(cueId, key, value) {
     if(['delay', 'triggerType', 'file'].includes(key)) loadConfig(cueId);
 }
 
-async function triggerCue(id) { await fetch(`/api/engine/${id}/trigger`, { method: 'POST' }); }
+async function triggerCue(id) { await fetch(`/api/engine/${encodeURIComponent(id)}/trigger`, { method: 'POST' }); }
 async function stopAllCue() { await fetch(`/api/engine/stop`, { method: 'POST' }); }
 async function triggerNextCue() { await fetch('/api/engine/next', { method: 'POST' }); }
 async function pauseAllCues() { await fetch('/api/engine/pause', { method: 'POST' }); }

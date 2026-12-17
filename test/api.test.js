@@ -3,12 +3,20 @@ const http = require('http');
 const app = require('../src/index');
 const { test } = require('./support');
 
-async function request(server, route) {
+async function request(server, route, { method = 'GET', body, rawBody } = {}) {
   return new Promise((resolve, reject) => {
-    const request = http.get({
+    const requestBody = rawBody === undefined
+      ? body === undefined ? null : JSON.stringify(body)
+      : rawBody;
+    const request = http.request({
       host: '127.0.0.1',
       port: server.address().port,
       path: route,
+      method,
+      headers: requestBody === null ? {} : {
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(requestBody),
+      },
     }, response => {
       let body = '';
       response.setEncoding('utf8');
@@ -20,6 +28,7 @@ async function request(server, route) {
       });
     });
     request.on('error', reject);
+    request.end(requestBody);
   });
 }
 
@@ -59,6 +68,36 @@ test('API returns useful empty-state responses when there is no loaded stack', a
     const config = await request(server, '/api/stack/cues/missing/uiconfig');
     assert.equal(config.status, 404);
     assert.equal(config.body, 'Cue not found');
+  });
+});
+
+test('API rejects invalid show names and stack path traversal', async () => {
+  await withServer(async server => {
+    const invalidShow = await request(server, '/api/stack/new', {
+      method: 'POST',
+      body: { name: { value: 'bad' } },
+    });
+    assert.equal(invalidShow.status, 400);
+
+    const traversalName = encodeURIComponent('../../outside');
+    const load = await request(server, `/api/stack/load/${traversalName}`);
+    const deletion = await request(server, `/api/stack/delete/${traversalName}`, {
+      method: 'DELETE',
+    });
+    assert.equal(load.status, 400);
+    assert.equal(deletion.status, 400);
+  });
+});
+
+test('API returns a JSON validation error for malformed JSON requests', async () => {
+  await withServer(async server => {
+    const response = await request(server, '/api/stack/new', {
+      method: 'POST',
+      rawBody: '{"name":',
+    });
+
+    assert.equal(response.status, 400);
+    assert.deepEqual(JSON.parse(response.body), { error: 'Invalid JSON request body.' });
   });
 });
 

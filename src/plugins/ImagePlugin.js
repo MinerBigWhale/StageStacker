@@ -24,7 +24,7 @@ class ImagePlugin extends BasePlugin {
     if (!this._file || this.mpvProcess) return;
 
     const resolvedFile = this.resolveMediaAsset(this._file);
-    const randomId = randomUUID().split('-')[3];
+    const randomId = randomUUID();
     this.ipcPath = process.platform === 'win32'
       ? `\\\\.\\pipe\\mpv-${this.id}-${randomId}`
       : `/tmp/mpv-${this.id}-${randomId}.sock`;
@@ -35,7 +35,6 @@ class ImagePlugin extends BasePlugin {
     }
 
     const mpvProcess = spawn('mpv', [
-      resolvedFile,
       '--quiet',
       '--force-window=yes',
       '--ontop',
@@ -43,6 +42,8 @@ class ImagePlugin extends BasePlugin {
       '--image-display-duration=inf',
       `--input-ipc-server=${this.ipcPath}`,
       ...extraArgs,
+      '--',
+      resolvedFile,
     ]);
     this.mpvProcess = mpvProcess;
 

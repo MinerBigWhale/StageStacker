@@ -18,7 +18,7 @@ class StreamPlugin extends BasePlugin {
   constructor(config = {}) {
     super(config);
     this.type = config.type || this.constructor.name;
-    this._url = config.url;
+    this.url = config.url;
     this.muted = Boolean(config.muted);
     this.mpvProcess = null;
     this.ipcPath = null;
@@ -62,7 +62,7 @@ class StreamPlugin extends BasePlugin {
     if (this.mpvProcess || !this._url) return;
 
     const url = this.validateUrl();
-    const randomId = randomUUID().split('-')[3];
+    const randomId = randomUUID();
     this.ipcPath = process.platform === 'win32'
       ? `\\\\.\\pipe\\mpv-${this.id}-${randomId}`
       : `/tmp/mpv-${this.id}-${randomId}.sock`;
@@ -81,6 +81,7 @@ class StreamPlugin extends BasePlugin {
       `--input-ipc-server=${this.ipcPath}`,
       ...this.getMpvOptions(),
       ...extraArgs,
+      '--',
       url,
     ], { windowsHide: true });
 

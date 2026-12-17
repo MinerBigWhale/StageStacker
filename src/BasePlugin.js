@@ -1,8 +1,14 @@
 const { randomUUID } = require('crypto');
-const path = require('path');
+const { resolveInsideDirectory } = require('./safe-path');
 
 class BasePlugin {
   constructor(config = {}) {
+    if (
+      config.id !== undefined &&
+      (typeof config.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(config.id))
+    ) {
+      throw new Error('Cue ID must contain only letters, numbers, underscores, or hyphens.');
+    }
     this.id = config.id || `cue-${randomUUID().split('-').slice(0, 2).join('-')}`;
     this.type = config.type || 'UnknownPlugin';
     this.name = config.name || 'New Cue';
@@ -39,24 +45,17 @@ class BasePlugin {
   resolveMediaAsset(filename) {
     if (!filename) return '';
 
-    // Keep the path unchanged if it is already absolute.
-    if (path.isAbsolute(filename)) {
-      return filename;
-    }
-
-    // Otherwise, resolve it relative to the stack's media directory.
     if (!this.mediaRoot) {
-      console.warn(`Warning: mediaRoot not set for ${this.id}. Returning filename only.`);
-      return filename;
+      throw new Error(`Cannot resolve media asset without a media directory (${this.id}).`);
     }
 
-    return path.resolve(this.mediaRoot, filename);
+    return resolveInsideDirectory(this.mediaRoot, filename);
   }
 
   // Shared internal method.
   async _executeStart() {
-    if (this.stopAudio) { this.engine.stopAllAudio(); }
-    if (this.stopVideo) { this.engine.stopAllVideo(); }
+    if (this.stopAudio) await this.engine.stopAllAudio();
+    if (this.stopVideo) await this.engine.stopAllVideo();
     this.engine.notifyCueStarted(this);
     this.startedAt = Date.now();
     this.timeoutid = null;
@@ -115,12 +114,12 @@ class BasePlugin {
 
   async stopAudioOnly() {
     //optional handler
-    this.stop();
+    return this.stop();
   }
 
   async stopVideoOnly() {
     //optional handler
-    this.stop();
+    return this.stop();
   }
 
   async setFullscreen() {
@@ -131,9 +130,12 @@ class BasePlugin {
 
   async triggerStop() {
     if (this.startedAt) {
-      this.stop();
-      this.stopAt = Date.now();
-      this.startedAt = null;
+      try {
+        await this.stop();
+      } finally {
+        this.stopAt = Date.now();
+        this.startedAt = null;
+      }
     } else {
       clearTimeout(this.timeoutid);
       this.timeoutid = null;
@@ -146,7 +148,7 @@ class BasePlugin {
 
   async triggerPause() {
     if (this.startedAt) {
-      this.pause();
+      await this.pause();
     } else {
       clearTimeout(this.timeoutid);
       this.timeoutid = null;
@@ -164,7 +166,7 @@ class BasePlugin {
       this.timeoutid = setTimeout(() => this._executeStart(), newDelay);
       this.pausedAt = null;
     } else {
-      this.resume();
+      await this.resume();
     }
     console.log(`[${this.name}] Resume Signal executed`);
   }
@@ -186,6 +188,14 @@ class BasePlugin {
   }
 
   setConfigFields(key, value) {
+    const field = typeof key === 'string' &&
+      !['__proto__', 'prototype', 'constructor'].includes(key) &&
+      this.getUiConfig().tabs
+        .flatMap(tab => tab.fields)
+        .find(configField => configField.key === key);
+    if (!field || field.readonly) {
+      throw new Error('Invalid or read-only configuration field.');
+    }
     this[key] = value;
   }
 

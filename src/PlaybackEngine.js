@@ -51,12 +51,27 @@ class PlaybackEngine extends EventEmitter {
    * Manually triggers a cue.
    */
   async triggerCue(cue) {
+    if (!cue) throw new Error('Cannot start a missing cue.');
+
+    console.log(`[Engine] Triggering: ${cue.name} (${cue.id})`);
+    this.loadedCues.set(cue.id, cue);
     try {
-      console.log(`[Engine] Triggering: ${cue.name} (${cue.id})`);
-      this.loadedCues.set(cue.id, cue);
       return await cue.forceStart(); 
     } catch (err) {
-      console.error(`[Engine] Error triggering cue:`, err);
+      this.loadedCues.delete(cue.id);
+      console.error(`[Engine] Error triggering cue ${cue.name} (${cue.id}):`, err);
+      throw err;
+    }
+  }
+
+  async runCueAction(cue, action, callback) {
+    try {
+      await callback();
+      return null;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`[Engine] ${action} failed for cue ${cue.name} (${cue.id}):`, error);
+      return { cueId: cue.id, message };
     }
   }
 
@@ -70,7 +85,9 @@ class PlaybackEngine extends EventEmitter {
     const index = this.context.cues.findIndex(c => c.id === cue.id);
     const nextCue = this.context.cues[index + 1];
     if (nextCue) {
-      nextCue.previousStarted().catch(e => console.error(e));
+      nextCue.previousStarted().catch(error => {
+        console.error(`[Engine] Failed to schedule cue ${nextCue.name} (${nextCue.id}):`, error);
+      });
       this.loadedCues.set(nextCue.id, nextCue);
     }
   }
@@ -83,74 +100,97 @@ class PlaybackEngine extends EventEmitter {
     const index = this.context.cues.findIndex(c => c.id === cue.id);
     const nextCue = this.context.cues[index + 1];
     if (nextCue) {
-      nextCue.previousCompleted().catch(e => console.error(e));
+      nextCue.previousCompleted().catch(error => {
+        console.error(`[Engine] Failed to schedule cue ${nextCue.name} (${nextCue.id}):`, error);
+      });
       this.loadedCues.set(nextCue.id, nextCue);
     }
   }
 
   async stopAll() {
-    const stopPromises = [];
-    this.loadedCues.forEach(cue => {
-      stopPromises.push(cue.triggerStop());
-    });
-    await Promise.all(stopPromises);
+    const activeCues = [...this.activeCues.values()];
+    const cues = new Map([...this.loadedCues, ...this.activeCues]);
     this.loadedCues.clear();
-    this.activeCues.forEach(cue => {
-      stopPromises.push(cue.triggerStop());
+    this.activeCues.clear();
+    const results = await Promise.all([...cues.values()].map(cue => (
+      this.runCueAction(cue, 'Stop', () => cue.triggerStop())
+    )));
+    activeCues.forEach(cue => {
       this.wss.broadcast({ type: 'cue:stop', id: cue.id });
     });
-    await Promise.all(stopPromises);
-    this.activeCues.clear();
     console.log('[Engine] All cues stopped');
     this.wss.broadcast({ type: 'engine:all_stopped' });
+    return results.filter(Boolean);
   }
   
   async stopAllAudio() {
-    const stopPromises = [];
-    this.activeCues.forEach(cue => {
-      stopPromises.push(cue.stopAudioOnly());
-    });
-    await Promise.all(stopPromises);
+    const results = await Promise.all([...this.activeCues.values()].map(cue => (
+      this.runCueAction(cue, 'Stop audio', () => cue.stopAudioOnly())
+    )));
     console.log('[Engine] Audio cues stopped');
+    return results.filter(Boolean);
   }
   
   async stopAllVideo() {
-    const stopPromises = [];
-    this.activeCues.forEach(cue => {
-      stopPromises.push(cue.stopVideoOnly());
-    });
-    await Promise.all(stopPromises);
+    const results = await Promise.all([...this.activeCues.values()].map(cue => (
+      this.runCueAction(cue, 'Stop video', () => cue.stopVideoOnly())
+    )));
     console.log('[Engine] Video cues stopped');
+    return results.filter(Boolean);
   }
 
   async pauseAll() {
-    const pausePromises = [];
-    this.loadedCues.forEach(cue => {
-      pausePromises.push(cue.triggerPause());
-    });
-    this.activeCues.forEach(cue => {
-      pausePromises.push(cue.triggerPause());
-    });
-    await Promise.all(pausePromises);
+    const cues = new Map([...this.loadedCues, ...this.activeCues]);
+    const results = await Promise.all([...cues.values()].map(cue => (
+      this.runCueAction(cue, 'Pause', () => cue.triggerPause())
+    )));
     console.log('[Engine] All cues paused');
     this.wss.broadcast({ type: 'engine:all_paused' });
+    return results.filter(Boolean);
   }
 
   async resumeAll() {
-    const resumePromises = [];
-    this.activeCues.forEach(cue => {
-      resumePromises.push(cue.triggerResume());
-    });
-    await Promise.all(resumePromises);
+    const results = await Promise.all([...this.activeCues.values()].map(cue => (
+      this.runCueAction(cue, 'Resume', () => cue.triggerResume())
+    )));
     console.log('[Engine] All cues resumed');
     this.wss.broadcast({ type: 'engine:all_resumed' });
+    return results.filter(Boolean);
   }
 
   async forceNext(){
-    await this.stopAll();
-    const index = this.context.cues.findIndex(c => c.id === this.LastCue.id);
-    const nextCue = this.context.cues[index + 1];
-    this.triggerCue(nextCue);
+    const errors = await this.stopAll();
+    const cues = this.context?.cues;
+    if (!Array.isArray(cues) || cues.length === 0) {
+      return {
+        success: false,
+        errors: [...errors, { cueId: null, message: 'No cues are loaded.' }],
+      };
+    }
+
+    const lastCueId = this.LastCue?.id;
+    const lastIndex = lastCueId
+      ? cues.findIndex(cue => cue.id === lastCueId)
+      : -1;
+    const nextCue = cues[lastIndex + 1];
+    if (!nextCue) {
+      return {
+        success: false,
+        errors: [...errors, { cueId: null, message: 'No next cue is available.' }],
+      };
+    }
+
+    let startFailed = false;
+    try {
+      await this.triggerCue(nextCue);
+    } catch (error) {
+      startFailed = true;
+      errors.push({
+        cueId: nextCue.id,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+    return { success: !startFailed, errors, nextCueId: nextCue.id };
   }
 
   broadcast(message) {

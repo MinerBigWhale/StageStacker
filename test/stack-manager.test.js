@@ -28,7 +28,29 @@ test('StackManager creates a show and adds registered cues with stack context', 
   assert.equal(cue.type, 'StreamPlugin');
   assert.equal(cue.name, 'New StreamPlugin Cue');
   assert.equal(cue.mediaRoot, root);
-  assert.throws(() => StackManager.addCue(stack, 'MissingPlugin', root), /inconnu/);
+  assert.throws(() => StackManager.addCue(stack, 'MissingPlugin', root), /Unknown cue type/);
+  assert.throws(() => StackManager.resolveMediaPath(root, '../outside.mp4'), /inside the allowed directory/);
+});
+
+test('StackManager rejects media paths that escape through a symbolic link', async () => {
+  await withTempDirectory(async root => {
+    const mediaRoot = path.join(root, 'media');
+    const outsideRoot = path.join(root, 'outside');
+    fs.mkdirSync(mediaRoot);
+    fs.mkdirSync(outsideRoot);
+    const linkPath = path.join(mediaRoot, 'linked');
+    try {
+      fs.symlinkSync(outsideRoot, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+    } catch (error) {
+      if (['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) return;
+      throw error;
+    }
+
+    assert.throws(
+      () => StackManager.resolveMediaPath(mediaRoot, path.join('linked', 'secret.mp4')),
+      /inside the allowed directory/
+    );
+  });
 });
 
 test('StackManager moves cues without changing order for out-of-range destinations', () => {
@@ -50,6 +72,18 @@ test('StackManager deletes a cue by ID and leaves other cues intact', () => {
   assert.equal(StackManager.deleteCue(stack, 'first'), first);
   assert.deepEqual(stack.cues, [second]);
   assert.equal(StackManager.deleteCue(stack, 'missing'), null);
+});
+
+test('StackManager refuses to recursively delete a directory as a stack file', async () => {
+  await withTempDirectory(async root => {
+    const stackDirectory = path.join(root, 'protected.stack');
+    const sentinel = path.join(stackDirectory, 'keep.txt');
+    fs.mkdirSync(stackDirectory);
+    fs.writeFileSync(sentinel, 'keep');
+
+    await assert.rejects(StackManager.deleteStack(stackDirectory), /regular file/);
+    assert.equal(fs.readFileSync(sentinel, 'utf8'), 'keep');
+  });
 });
 
 test('StackManager saves and reloads a stack archive and temporary show', async () => {

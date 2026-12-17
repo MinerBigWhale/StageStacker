@@ -3,16 +3,81 @@ const fs = require('fs');
 const path = require('path');
 const AdmZip = require('adm-zip');
 const { randomUUID } = require('crypto');
+const { resolveInsideDirectory } = require('./safe-path');
 
 
 class StackManager {
 
   static getUploadMiddleware(extractDir) {
+    const maxFileSize = 100 * 1024 * 1024;
+    const maxStorageSize = 1024 * 1024 * 1024;
+    const allowedExtensions = new Set([
+      '.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac',
+      '.mp4', '.mov', '.webm', '.mkv', '.avi',
+      '.jpg', '.jpeg', '.png', '.gif', '.webp'
+    ]);
+    let reservedBytes = 0;
+    const getStoredSize = (directory) => {
+      if (!fs.existsSync(directory)) return 0;
+      return fs.readdirSync(directory, { withFileTypes: true }).reduce((total, entry) => {
+        const entryPath = path.join(directory, entry.name);
+        if (entry.isDirectory()) return total + getStoredSize(entryPath);
+        if (entry.isFile()) return total + fs.statSync(entryPath).size;
+        return total;
+      }, 0);
+    };
+
     const storage = multer.diskStorage({
       destination: (req, file, cb) => cb(null, extractDir),
-      filename: (req, file, cb) => cb(null, file.originalname)
+      filename: (req, file, cb) => {
+        const filename = file.originalname;
+        if (
+          typeof filename !== 'string' ||
+          !filename.trim() ||
+          filename.trim() !== filename ||
+          filename.length > 255 ||
+          filename === '.' ||
+          filename === '..' ||
+          /[<>:"/\\|?*\u0000-\u001f]/.test(filename) ||
+          /[. ]$/.test(filename) ||
+          /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:[ .]|$)/i.test(filename) ||
+          filename.toLowerCase() === 'show.json' ||
+          fs.existsSync(path.join(extractDir, filename))
+        ) {
+          return cb(new Error('Invalid or already-used media filename.'));
+        }
+        cb(null, filename);
+      }
     });
-    return multer({ storage });
+    return (req, res, next) => {
+      let availableBytes;
+      try {
+        availableBytes = maxStorageSize - getStoredSize(extractDir) - reservedBytes;
+      } catch (error) {
+        return next(error);
+      }
+      if (availableBytes <= 0) {
+        return next(new Error('Upload storage quota exceeded.'));
+      }
+
+      const reservation = Math.min(maxFileSize, availableBytes);
+      reservedBytes += reservation;
+      const upload = multer({
+        storage,
+        limits: { files: 1, fileSize: reservation },
+        fileFilter: (uploadReq, file, cb) => {
+          if (!allowedExtensions.has(path.extname(file.originalname).toLowerCase())) {
+            return cb(new Error('Unsupported media file type.'));
+          }
+          cb(null, true);
+        }
+      }).single('file');
+
+      upload(req, res, (error) => {
+        reservedBytes -= reservation;
+        next(error);
+      });
+    };
   }
 
   static async extractStack(stackPath, extractDir) {
@@ -48,7 +113,7 @@ class StackManager {
   }
 
   static resolveMediaPath(extractRoot, filename) {
-    return path.resolve(extractRoot, filename);
+    return resolveInsideDirectory(extractRoot, filename);
   }
 
   static async createNewStack(name = 'New Stage Stacker Show', extractDir) {
@@ -112,12 +177,18 @@ class StackManager {
   }
    
   static async deleteStack(stackPath) {
-    if (fs.existsSync(stackPath)) {
-      await fs.promises.rm(stackPath, { recursive: true, force: true });
+    try {
+      const stat = await fs.promises.lstat(stackPath);
+      if (!stat.isFile()) {
+        throw new Error('Stack path is not a regular file.');
+      }
+      await fs.promises.unlink(stackPath);
       console.log(`Stack deleted: ${stackPath}`);
       return true;
+    } catch (error) {
+      if (error.code === 'ENOENT') return false;
+      throw error;
     }
-    return false;
   }
 
   static loadShowFromTemp(extractDir ) {
@@ -177,8 +248,14 @@ class StackManager {
   }
 
   static addCue(loadedStack, type, extractDir) {
+    if (!loadedStack || !Array.isArray(loadedStack.cues)) {
+      throw new Error('No stack is loaded.');
+    }
+    if (!Object.prototype.hasOwnProperty.call(this.cueClasses, type)) {
+      throw new Error(`Unknown cue type: ${type}`);
+    }
+
     const CueClass = this.cueClasses[type];
-    if (!CueClass) throw new Error(`Type ${type} inconnu`);
     
     const newCue = new CueClass({
       type: type,
@@ -193,9 +270,17 @@ class StackManager {
   }
 
   static moveCue(loadedStack, fromIndex, toIndex) {
-    if (toIndex < 0 || toIndex >= loadedStack.cues.length) return;
+    if (
+      !Number.isInteger(fromIndex) ||
+      !Number.isInteger(toIndex) ||
+      fromIndex < 0 ||
+      fromIndex >= loadedStack.cues.length ||
+      toIndex < 0 ||
+      toIndex >= loadedStack.cues.length
+    ) return false;
     const [removed] = loadedStack.cues.splice(fromIndex, 1);
     loadedStack.cues.splice(toIndex, 0, removed);
+    return true;
   }
 
   static deleteCue(loadedStack, cueId) {
@@ -209,6 +294,7 @@ class StackManager {
     if (!this.cueClasses) {
       throw new Error('Cue classes not registered. Call registerCueClasses() first.');
     }
+    if (!Object.prototype.hasOwnProperty.call(this.cueClasses, type)) return undefined;
     return this.cueClasses[type];
   }
 

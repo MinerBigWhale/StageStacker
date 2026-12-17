@@ -135,6 +135,38 @@ test('PlaybackEngine forceNext stops current cues and starts the next cue', asyn
   assert.ok(calls.includes('next:forceStart'));
 });
 
+test('PlaybackEngine continues stopping cues and starts the next cue after a stop failure', async () => {
+  const calls = [];
+  const { engine } = createEngine();
+  const current = createCue('current', calls);
+  const other = createCue('other', calls);
+  const next = createCue('next', calls);
+  current.triggerStop = async () => {
+    calls.push('current:stop');
+    throw new Error('Player failed to stop');
+  };
+  engine.setContext({ cues: [current, next] });
+  engine.LastCue = current;
+  engine.activeCues.set(current.id, current);
+  engine.activeCues.set(other.id, other);
+
+  const originalConsoleError = console.error;
+  console.error = () => {};
+  try {
+    const result = await engine.forceNext();
+
+    assert.equal(result.success, true);
+    assert.equal(result.nextCueId, next.id);
+    assert.deepEqual(result.errors, [{ cueId: current.id, message: 'Player failed to stop' }]);
+    assert.ok(calls.includes('current:stop'));
+    assert.ok(calls.includes('other:stop'));
+    assert.ok(calls.includes('next:forceStart'));
+    assert.equal(engine.activeCues.size, 0);
+  } finally {
+    console.error = originalConsoleError;
+  }
+});
+
 test('PlaybackEngine toggles fullscreen and broadcasts only to open clients', () => {
   const calls = [];
   const { engine, events, sent } = createEngine();

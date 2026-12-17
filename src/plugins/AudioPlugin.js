@@ -6,6 +6,7 @@ const ffmpeg = require('fluent-ffmpeg');
 const net = require('net');
 
 const { randomUUID } = require('crypto');
+const formatBitrate = require('../format-bitrate');
 
 class AudioPlugin extends BasePlugin {
 
@@ -68,19 +69,18 @@ class AudioPlugin extends BasePlugin {
     const extraArgs = [];
     if (this.loop) extraArgs.push('--loop=inf');
 
-    const randid= randomUUID().split('-')[3];
-
-    this.ipcPath = process.platform === 'win32' 
-        ? `\\\\.\\pipe\\mpv-${this.id}-${randid}` 
-        : `/tmp/mpv-${this.id}-${randid}.sock`;
+    this.ipcPath = process.platform === 'win32'
+        ? `\\\\.\\pipe\\mpv-${randomUUID()}`
+        : `/tmp/mpv-${randomUUID()}.sock`;
         
     console.log(`[AudioPlugin] cue:${this.id} set ipcPath:${this.ipcPath}`)
 
     const player = spawn('mpv', [
-      resolvedFile,
       '--quiet','--no-video',
       `--input-ipc-server=${this.ipcPath}`,
-      ...extraArgs
+      ...extraArgs,
+      '--',
+      resolvedFile,
     ]);
     this.mpvProcess = player;
     let completed = false;
@@ -178,7 +178,7 @@ class AudioPlugin extends BasePlugin {
         `\tCodec: ${audio.codec_long_name || 'unknown'}`,
         `\tSample Rate: ${audio.sample_rate ? audio.sample_rate + ' Hz' : 'unknown'}`,
         `\tChannels: ${audio.channels ? audio.channel_layout + ' (' + audio.channels + ')' : 'unknown'}`,
-        `\tBit Rate: ${format.bit_rate ? (format.bit_rate / 1000).toFixed(0) + ' kbps' : 'unknown'}`
+        `\tBit Rate: ${formatBitrate(format.bit_rate)}`
       ].join('\n');
 
     } catch (e) {

@@ -5,6 +5,7 @@ const ffmpeg = require('fluent-ffmpeg');
 const { read } = require('fs');
 const net = require('net');
 const { randomUUID } = require('crypto');
+const formatBitrate = require('../format-bitrate');
 
 class VideoPlugin extends BasePlugin {
   constructor(config = {}) {
@@ -71,19 +72,18 @@ class VideoPlugin extends BasePlugin {
     }
 
     
-    const randid= randomUUID().split('-')[3];
-
-    this.ipcPath = process.platform === 'win32' 
-        ? `\\\\.\\pipe\\mpv-${this.id}-${randid}` 
-        : `/tmp/mpv-${this.id}-${randid}.sock`;
+    this.ipcPath = process.platform === 'win32'
+        ? `\\\\.\\pipe\\mpv-${randomUUID()}`
+        : `/tmp/mpv-${randomUUID()}.sock`;
 
     console.log(`[VideoPlugin] cue:${this.id} set ipcPath:${this.ipcPath}`)
     
     const player = spawn('mpv', [
-      resolvedFile,
       '--quiet', '--force-window=yes', '--ontop',
       `--input-ipc-server=${this.ipcPath}`,
-      ...extraArgs
+      ...extraArgs,
+      '--',
+      resolvedFile,
     ]);
     this.mpvProcess = player;
     let completed = false;
@@ -174,6 +174,14 @@ class VideoPlugin extends BasePlugin {
       const format = data.format || {};
       const audio = data.streams.find(s => s.codec_type === 'audio') || {};
       const video = data.streams.find(s => s.codec_type === 'video') || {};
+      const [frameRateNumerator, frameRateDenominator] = String(video.r_frame_rate || '')
+        .split('/')
+        .map(Number);
+      const frameRate = Number.isFinite(frameRateNumerator) &&
+        Number.isFinite(frameRateDenominator) &&
+        frameRateDenominator !== 0
+        ? (frameRateNumerator / frameRateDenominator).toFixed(2)
+        : 'unknown';
       this.duration = parseFloat(format.duration) || 0;
       const durationText = `${Math.floor(this.duration / 60)}:${Math.floor(this.duration % 60).toString().padStart(2, '0')}`;
 
@@ -186,12 +194,12 @@ class VideoPlugin extends BasePlugin {
         `\tCodec: ${video.codec_long_name || 'unknown'}`,
         `\tDimensions: ${video.width ? `${video.width}x${video.height}` : 'unknown'}`,
         `\tAspect Ratio: ${video.display_aspect_ratio || 'unknown'}`,
-        `\tFrame Rate: ${video.r_frame_rate ? eval(video.r_frame_rate).toFixed(2) : 'unknown'}`,
+        `\tFrame Rate: ${frameRate}`,
         `Audio :`,
         `\tCodec: ${audio.codec_long_name || 'unknown'}`,
         `\tSample Rate: ${audio.sample_rate ? audio.sample_rate + ' Hz' : 'unknown'}`,
         `\tChannels: ${audio.channels ? `${audio.channel_layout} (${audio.channels})` : 'unknown'}`,
-        `\tBit Rate: ${audio.bit_rate || 'unknown'}`
+        `\tBit Rate: ${formatBitrate(audio.bit_rate)}`
       ].join('\n');
 
     } catch (e) {

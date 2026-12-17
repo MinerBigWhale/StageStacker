@@ -39,6 +39,13 @@ test('cue plugins serialize their own media fields and expose UI configuration',
   assert.equal(stop.serialize().type, 'StopPlugin');
 });
 
+test('StreamPlugin validates URLs when loaded from show configuration', () => {
+  assert.throws(
+    () => new StreamPlugin({ url: 'javascript:alert(1)' }),
+    /Unsupported stream URL protocol/
+  );
+});
+
 test('Stop and blank cues complete immediately when started', async () => {
   for (const Plugin of [StopPlugin, BlankPlugin]) {
     let completed = 0;
@@ -63,6 +70,8 @@ test('MPV-backed plugins launch with media-specific arguments and stop safely', 
   const audioLaunch = processMocks.spawned[processMocks.spawned.length - 1];
   assert.equal(audioLaunch.command, 'mpv');
   assert.ok(audioLaunch.args.includes(path.join(mediaRoot, 'music.mp3')));
+  assert.ok(audioLaunch.args.includes('--'));
+  assert.equal(audioLaunch.args[audioLaunch.args.length - 1], path.join(mediaRoot, 'music.mp3'));
   assert.ok(audioLaunch.args.includes('--no-video'));
   assert.ok(audioLaunch.args.includes('--loop=inf'));
 
@@ -78,6 +87,8 @@ test('MPV-backed plugins launch with media-specific arguments and stop safely', 
   assert.ok(videoLaunch.args.includes('--no-audio'));
   assert.ok(videoLaunch.args.includes('--sid=auto'));
   assert.ok(videoLaunch.args.includes('--fs-screen=2'));
+  assert.ok(videoLaunch.args.includes('--'));
+  assert.equal(videoLaunch.args[videoLaunch.args.length - 1], path.join(mediaRoot, 'clip.mp4'));
 
   const image = new ImagePlugin({ id: 'image', file: 'poster.png' });
   image.mediaRoot = mediaRoot;
@@ -85,11 +96,14 @@ test('MPV-backed plugins launch with media-specific arguments and stop safely', 
   const imageLaunch = processMocks.spawned[processMocks.spawned.length - 1];
   assert.ok(imageLaunch.args.includes('--no-audio'));
   assert.ok(imageLaunch.args.includes('--image-display-duration=inf'));
+  assert.ok(imageLaunch.args.includes('--'));
+  assert.equal(imageLaunch.args[imageLaunch.args.length - 1], path.join(mediaRoot, 'poster.png'));
 
   const stream = new StreamPlugin({ id: 'stream', url: 'https://youtube.com/watch?v=abc123' });
   await stream.start();
   const streamLaunch = processMocks.spawned[processMocks.spawned.length - 1];
   assert.ok(streamLaunch.args.includes('--ytdl=yes'));
+  assert.ok(streamLaunch.args.includes('--'));
   assert.equal(streamLaunch.args[streamLaunch.args.length - 1], 'https://youtube.com/watch?v=abc123');
 
   await Promise.all([audio.stop(), video.stop(), image.stop(), stream.stop()]);
@@ -139,16 +153,51 @@ test('audio and video metadata use ffprobe results and resolve media paths', asy
     await audio.getMetadata();
     assert.equal(audio.duration, 61.5);
     assert.match(audio.metadata, /Title: Test/);
+    assert.match(audio.metadata, /Bit Rate: 128 kbps/);
 
     const video = new VideoPlugin({ file: 'clip.mp4' });
     video.mediaRoot = mediaRoot;
     await video.getMetadata();
     assert.equal(video.duration, 61.5);
     assert.match(video.metadata, /Dimensions: 1280x720/);
+    assert.match(video.metadata, /Frame Rate: 30\.00/);
+    assert.match(video.metadata, /Bit Rate: 128 kbps/);
     assert.deepEqual(probes, [
       path.join(mediaRoot, 'music.mp3'),
       path.join(mediaRoot, 'clip.mp4'),
     ]);
+
+    ffmpeg.ffprobe = (filename, callback) => callback(null, {
+      format: { bit_rate: 'N/A' },
+      streams: [
+        { codec_type: 'audio', bit_rate: 'N/A' },
+        { codec_type: 'video', r_frame_rate: '30/1' },
+      ],
+    });
+    const audioWithInvalidBitRate = new AudioPlugin({ file: 'unknown-rate.mp3' });
+    audioWithInvalidBitRate.mediaRoot = mediaRoot;
+    await audioWithInvalidBitRate.getMetadata();
+    assert.match(audioWithInvalidBitRate.metadata, /Bit Rate: unknown/);
+
+    const videoWithInvalidBitRate = new VideoPlugin({ file: 'unknown-rate.mp4' });
+    videoWithInvalidBitRate.mediaRoot = mediaRoot;
+    await videoWithInvalidBitRate.getMetadata();
+    assert.match(videoWithInvalidBitRate.metadata, /Bit Rate: unknown/);
+
+    ffmpeg.ffprobe = (filename, callback) => callback(null, {
+      format: {},
+      streams: [{
+        codec_type: 'video',
+        r_frame_rate: 'globalThis.__stageStackerMetadataInjection = true',
+      }],
+    });
+    globalThis.__stageStackerMetadataInjection = false;
+    const unsafeMetadataVideo = new VideoPlugin({ file: 'unsafe.mp4' });
+    unsafeMetadataVideo.mediaRoot = mediaRoot;
+    await unsafeMetadataVideo.getMetadata();
+    assert.equal(globalThis.__stageStackerMetadataInjection, false);
+    assert.match(unsafeMetadataVideo.metadata, /Frame Rate: unknown/);
+    delete globalThis.__stageStackerMetadataInjection;
   } finally {
     ffmpeg.ffprobe = originalProbe;
   }

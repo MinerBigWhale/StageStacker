@@ -85,6 +85,66 @@ test('UI places plugin add controls alongside the show title', async () => {
   }
 });
 
+test('UI renders untrusted show, cue, and plugin values as text', async () => {
+  const attack = '<img src=x onerror="globalThis.injected=true">';
+  const config = {
+    tabs: [{
+      label: attack,
+      fields: [{
+        key: 'choice',
+        label: attack,
+        type: 'select',
+        value: attack,
+        options: [{ value: attack, label: attack }],
+      }],
+    }],
+  };
+  const { dom } = await createBrowser(config);
+  const document = dom.window.document;
+
+  try {
+    dom.window.renderShow({
+      showConfig: { name: attack, filename: attack },
+      cues: [{
+        id: 'cue-1',
+        type: 'TestPlugin',
+        name: attack,
+        icon: attack,
+        triggerType: attack,
+        duration: 0,
+        delay: 0,
+        color: '#007bff',
+      }],
+    });
+    await dom.window.loadConfig('cue-1');
+
+    dom.window.fetch = async url => {
+      if (url === '/api/stack/load') {
+        return { ok: true, json: async () => ({ success: true, stacks: [attack] }) };
+      }
+      if (url === '/api/stack/refresh') {
+        return { ok: true, json: async () => ({ success: false }) };
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    };
+    await dom.window.fetchStacks();
+
+    assert.equal(document.querySelectorAll('img').length, 0);
+    assert.equal(document.querySelector('#show-info h2').textContent, attack);
+    assert.equal(document.querySelector('#show-info span').textContent, attack);
+    assert.equal(document.querySelector('.name-field .value').textContent, attack);
+    assert.equal(document.querySelector('.cue-icon').textContent, attack);
+    assert.equal(document.querySelector('.stack-name').textContent, attack);
+    assert.equal(document.querySelector('.tab-btn').textContent, attack);
+    assert.equal(document.querySelector('.field-group label').textContent, attack);
+    assert.equal(document.querySelector('.field-group option').textContent, attack);
+    assert.equal(document.querySelector('#row-cue-1 [onclick]'), null);
+    assert.equal(dom.window.injected, undefined);
+  } finally {
+    dom.window.close();
+  }
+});
+
 test('UI disables cue editing controls while On Air and restores them afterward', async () => {
   const { dom, socket } = await createBrowser({
     tabs: [{
@@ -192,6 +252,7 @@ test('UI renders configuration fields in server-declared order without per-field
 
     const row = document.createElement('div');
     row.className = 'cue-grid-row';
+    row.id = 'row-cue-1';
     row.innerHTML = `
       <div class="index-field" data-index="0"></div>
       <div class="name-field" data-id="cue-1"><strong class="value"></strong></div>
