@@ -73,6 +73,7 @@ class StackManager {
     const showConfig = { 
       id: loadedStack.showConfig.id || `show-${randomUUID().split('-').slice(0, 2).join('-')}`,
       name: loadedStack.showConfig.name,
+      filename: loadedStack.showConfig.filename,
       version: loadedStack.showConfig.version,
       created: loadedStack.showConfig.created,
       modified: new Date().toISOString(),
@@ -100,6 +101,7 @@ class StackManager {
     const showConfig = { 
       id: loadedStack.showConfig.id || `show-${randomUUID().split('-').slice(0, 2).join('-')}`,
       name: loadedStack.showConfig.name,
+      filename: path.basename(destPath),
       version: loadedStack.showConfig.version,
       created: loadedStack.showConfig.created,
       modified: new Date().toISOString(),
@@ -194,6 +196,12 @@ class StackManager {
     if (toIndex < 0 || toIndex >= loadedStack.cues.length) return;
     const [removed] = loadedStack.cues.splice(fromIndex, 1);
     loadedStack.cues.splice(toIndex, 0, removed);
+  }
+
+  static deleteCue(loadedStack, cueId) {
+    const cueIndex = loadedStack.cues.findIndex(cue => cue.id === cueId);
+    if (cueIndex === -1) return null;
+    return loadedStack.cues.splice(cueIndex, 1)[0];
   }
 
   static getCueClass(type) {

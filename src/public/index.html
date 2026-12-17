@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -8,14 +8,14 @@
 </head>
 <body>
     <header>
-        <h1>Stage Stacker <span>v0.1.0</span></h1>
-        <div id="status-bar">Statut : <span id="status">En attente</span></div>
+        <h1>Stage Stacker</h1>
+        <div id="status-bar">Status: <span id="status">Waiting</span></div>
         <div class="display-controls">
             <select id="screen-selector">
-                <option value="1">Écran 1</option>
-                <option value="2">Écran 2</option>
-                <option value="3">Écran 3</option>
-                <option value="4">Écran 4</option>
+                <option value="1">Screen 1</option>
+                <option value="2">Screen 2</option>
+                <option value="3">Screen 3</option>
+                <option value="4">Screen 4</option>
             </select>
             <button id="btn-fullscreen-toggle" onclick="handleFullscreenToggle()" class="btn-off">
                 OFF AIR
@@ -25,13 +25,10 @@
 
     <main>
         <section class="sidebar">
-            <button id="btn-new" class="btn-primary" style="margin-bottom: 10px;" onclick="createStack()">+ Nouveau Show</button>
-            <button id="btn-save" class="btn-secondary" style="margin-bottom: 10px;" onclick="saveStack()">Enregistrer</button>
-            <h3>Stacks disponibles</h3>
-            <div id="stack-list">Chargement...</div>
-            <div class="add-controls" id="plugin-controls">
-                Chargement des plugins...
-            </div>
+            <button id="btn-new" class="btn-primary" style="margin-bottom: 10px;" onclick="createStack()">+ New Show</button>
+            <button id="btn-save" class="btn-secondary" style="margin-bottom: 10px;" onclick="saveStack()">Save</button>
+            <h3>Available Stacks</h3>
+            <div id="stack-list">Loading...</div>
             <div class="transport-controls">
                 <button id="btn-stop-all" class="btn-transport btn-red" onclick="stopAllCue()" title="Stop All">
                     <span class="icon">⏹</span>
@@ -51,8 +48,13 @@
         </section>
 
         <section class="content">
-            <div id="show-info">
-                <h2>Aucun show chargé</h2>
+            <div class="show-toolbar">
+                <div id="show-info">
+                    <h2>No show loaded</h2>
+                </div>
+                <div class="add-controls" id="plugin-controls">
+                    Loading plugins...
+                </div>
             </div>
 
             <div class="cue-grid-container">
@@ -66,7 +68,7 @@
                     <div>Timeline (Waterfall)</div>
                 </div>
                 <div id="cues-container">
-                    <!-- Les lignes Grid seront injectées ici -->
+                    <!-- Cue grid rows are rendered here. -->
                 </div>
             </div>
         </section>

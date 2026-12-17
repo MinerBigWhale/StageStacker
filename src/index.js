@@ -171,9 +171,17 @@ app.get('/api/stack/refresh', (req, res) => {
 app.post('/api/stack/save/:stack', async (req, res) => {
   if (!loadedStack) return res.status(400).send('No stack loaded');
   try {
-    const stackPath = path.join(__dirname, '../stacks', req.params.stack + ".stack");
+    const stackName = req.params.stack.replace(/\.stack$/i, '').trim();
+    if (!stackName || stackName === '.' || stackName === '..' || path.basename(stackName) !== stackName) {
+      return res.status(400).json({ error: 'Invalid stack filename' });
+    }
+
+    const filename = `${stackName}.stack`;
+    const stackPath = path.join(__dirname, '../stacks', filename);
     await StackManager.saveShowToStack(loadedStack, stackPath);
-    res.json({ success: true, message: 'Saved' });
+    loadedStack.showConfig.filename = filename;
+    await StackManager.saveShowToTemp(loadedStack, extractDir);
+    res.json({ success: true, message: 'Saved', filename });
     wss.broadcast({ type: 'stack:saved'});
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -252,7 +260,7 @@ app.post('/api/stack/cues/:cueId/config/:key', async (req, res) => {
     cue.setConfigFields(req.params.key, req.body.value);
     StackManager.saveShowToTemp(loadedStack, extractDir);
     res.json({ success: true, key: req.params.key, value: req.body.value });
-    wss.broadcast({ type: 'cue:changed' });
+    wss.broadcast({ type: 'cue:changed', cue: cue.serialize(), key: req.params.key });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -276,12 +284,25 @@ app.post('/api/stack/cues/move', (req, res) => {
   res.json({ success: true });
 });
 
-app.delete('/api/stack/cues/delete/:cue', (req, res) => {
+app.delete('/api/stack/cues/delete/:cue', async (req, res) => {
+  if (!loadedStack) return res.status(400).json({ error: 'No stack loaded' });
+
+  const cueId = req.params.cue;
+  const cueIndex = loadedStack.cues.findIndex(cue => cue.id === cueId);
+  if (cueIndex === -1) return res.status(404).json({ error: 'Cue not found' });
+
+  const cue = loadedStack.cues[cueIndex];
   try {
-    StackManager.deletecue(req.params.cue);
-    StackManager.saveShowToTemp(loadedStack, extractDir);
+    await cue.triggerStop();
+    StackManager.deleteCue(loadedStack, cueId);
+    engine.loadedCues.delete(cueId);
+    engine.activeCues.delete(cueId);
+    if (engine.LastCue?.id === cueId) {
+      engine.LastCue = loadedStack.cues[cueIndex - 1] || 0;
+    }
+    await StackManager.saveShowToTemp(loadedStack, extractDir);
     res.json({ success: true, message: 'Deleted' });
-    wss.broadcast({ type: 'cue:delete', id: req.params.cue});
+    wss.broadcast({ type: 'cue:delete', id: cueId });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -296,7 +317,7 @@ app.post('/api/engine/:cueId/trigger', async (req, res) => {
 
   cue.forceStart().catch(err => console.error(err));
   
-  res.json({ success: true, message: `Forçage de ${cue.name}` });
+  res.json({ success: true, message: `Forced start for ${cue.name}` });
 });
 
 app.post('/api/engine/:cueId/stop', async (req, res) => {
@@ -375,7 +396,7 @@ app.get('/api/display/fullscreen/:active/:num', (req, res) => {
 
 /**
  * GET /api
- * Liste dynamique de tous les points d'entrée de l'API
+ * Dynamically lists all API endpoints.
  */
 app.get('/api', (req, res) => {
   const routes = [];
@@ -401,7 +422,7 @@ app.get('/api', (req, res) => {
     name: 'Stage Stacker Backend',
     version: '0.1.0',
     description: 'Player and backend for Stage Stacker control center',
-    // On trie les routes par ordre alphabétique pour la lisibilité
+    // Sort routes alphabetically for readability.
     api: routes.sort(),
     websocket: {
       url: `ws://${req.hostname}:${PORT}`,
@@ -415,7 +436,7 @@ app.get('/api', (req, res) => {
   });
 });
 
-// Servir les fichiers statiques (si vous avez un dossier public)
+// Serve static files from the public directory.
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('/', (req, res) => {
     res.sendFile(path.join(__dirname, 'public/index.html'));

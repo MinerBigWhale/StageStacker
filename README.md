@@ -1,49 +1,53 @@
 # Stage Stacker
 
-**Stage Stacker** est un système de contrôle de show multimédia (Cues audio et vidéo) conçu pour le spectacle vivant et la régie technique. Il permet d'organiser des médias dans une timeline dynamique, de gérer les enchaînements automatiques et de diffuser en plein écran via le moteur **MPV**.
+[![Build and test status](https://github.com/MinerBigWhale/StageStacker/actions/workflows/node.js.yml/badge.svg)](https://github.com/MinerBigWhale/StageStacker/actions/workflows/node.js.yml)
+
+**Stage Stacker** is a multimedia show-control system for live performance and technical production. It organizes audio and video cues into a dynamic timeline, manages automatic cue transitions, and plays media in full screen using **MPV**.
 
 ---
 
-## Fonctionnalités Clés
+## Key Features
 
-### Gestion de Stack & Médias
-- **Format .stack** : Archive complète (ZIP) contenant le fichier `show.json` et les médias associés.
-- **Auto-Pruning** : Lors de l'enregistrement, le système n'inclut que les médias réellement utilisés dans les Cues pour optimiser la taille des fichiers.
-- **Sélecteur de fichiers** : Upload direct de fichiers via l'interface vers le dossier média de la stack.
-- **Flux réseau et vidéos en ligne** : `StreamPlugin` lit les URL prises en charge par MPV, y compris les vidéos YouTube via yt-dlp.
+### Stacks and Media
+- **`.stack` format**: A complete ZIP archive containing `show.json` and its associated media for easy sharing .
+- **Automatic pruning**: When saving, only media used by cues is included to keep stack files smaller.
+- **File picker**: Upload media files through the UI into the stack's media folder.
+- **Network streams and online video**: `StreamPlugin` plays URLs supported by MPV, including YouTube videos through yt-dlp.
 
-### Moteur de Playback (Engine)
-- **Chaînage intelligent** :
-  - `Manually` : Attend une action de l'utilisateur.
-  - `With Previous` : Se déclenche en même temps que la cue précédente (avec délai).
-  - `After Previous` : Attend la fin réelle du média précédent pour se lancer.
-- **Metadata Auto-Sync** : Extraction automatique de la durée, du codec et des résolutions via FFmpeg (ffprobe).
+### Playback Engine
+- **Cue chaining**:
+  - **Manually**: Waits for a user action.
+  - **With Previous**: Starts at the same time as the previous cue (optionally after a delay).
+  - **After Previous**: Starts when the previous media finishes (optionally after a delay).
+- **Automatic metadata extraction**: Reads media duration, codec, and resolution through FFmpeg/FFprobe.
 
-### Diffusion & Blackout
-- **Mode Plein Écran** : Activation globale du mode "ON AIR" avec gestion du numéro d'écran (1 à 4).
-- **Blackout Persistant** : Un fond noir MPV couvre l'écran de sortie pour éviter de voir le bureau de l'ordinateur entre deux vidéos.
-- **Propagateur de signal** : L'Engine transmet l'état plein écran dynamiquement à chaque plugin.
+### Output and Blackout
+- **Full-screen mode**: Globally enables the "ON AIR" mode and selects an output display (1–4).
+- **Persistent blackout**: An MPV black screen covers the output between videos to hide the desktop.
+- **Dynamic state propagation**: The engine propagates full-screen state to each plugin.
 
-### Interface Utilisateur (UI)
-- **Timeline Waterfall** : Visualisation en cascade de la séquence temporelle basée sur les durées réelles.
-- **Édition Dynamique** : Panneaux de configuration en onglets générés dynamiquement par les plugins.
-- **Grid-Layout** : Interface fluide et moderne utilisant CSS Grid.
+### User Interface
+- **Waterfall timeline**: Visualizes cue timing based on actual media durations.
+- **Dynamic editing**: Plugin-generated configuration panels are organized into tabs.
+- **Grid layout**: A responsive interface built with CSS Grid.
+
+![Stage Stacker control interface showing the cue timeline and media controls](docs/images/stage-stacker-ui.png)
 
 ---
 
-## Prérequis
+## System Requirements
 
-Stage Stacker nécessite les outils système suivants, accessibles depuis le `PATH` :
+Stage Stacker requires the following system tools to be available on `PATH`:
 
-- **Node.js 16 ou plus récent** et npm, pour exécuter le serveur et installer ses dépendances.
-- **MPV**, utilisé pour lire les médias.
-- **FFmpeg et FFprobe**, utilisés pour lire les métadonnées des médias.
-- **yt-dlp**, utilisé par MPV pour lire les vidéos en ligne, notamment YouTube.
-- **Git**, uniquement nécessaire pour cloner le dépôt avec les commandes ci-dessous.
+- **Node.js 16 or newer** and npm, to run the server and install its dependencies.
+- **MPV**, to play media.
+- **FFmpeg and FFprobe**, to read media metadata.
+- **yt-dlp**, used by MPV to play online videos, including YouTube.
+- **Git**, only needed to clone the repository using the commands below.
 
 ### Windows
 
-Dans PowerShell, installez les outils avec WinGet :
+Run these commands in PowerShell to install the tools with WinGet:
 
 ```powershell
 winget install --id Git.Git --exact --accept-source-agreements --accept-package-agreements
@@ -53,60 +57,72 @@ winget install --id Gyan.FFmpeg --exact --accept-source-agreements --accept-pack
 winget install --id yt-dlp.yt-dlp --exact --accept-source-agreements --accept-package-agreements
 ```
 
-Fermez puis rouvrez le terminal afin de recharger le `PATH`.
+Close and reopen the terminal so it reloads `PATH`.
+
+#### Allow access from other computers on a private or domain network
+
+The server listens on port `3000` by default. To allow inbound connections on private and domain networks, open **PowerShell as Administrator** and run:
+
+```powershell
+New-NetFirewallRule -DisplayName "Stage Stacker" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 3000 -Profile Domain,Private
+```
+
+This rule does not allow access through the Public network profile. To remove it later, run:
+
+```powershell
+Remove-NetFirewallRule -DisplayName "Stage Stacker"
+```
+
+Start Stage Stacker, then open `http://<server-ip>:3000` from another computer on the allowed network. If you set a custom `PORT`, use that port in the firewall rule and URL. Media is played on the server, not on the client.
 
 ### Linux (Debian / Ubuntu)
 
-Dans un terminal, installez les outils avec APT :
+Run these commands in a terminal to install the tools with APT:
 
 ```bash
 sudo apt update
 sudo apt install -y git nodejs npm mpv ffmpeg yt-dlp
 ```
 
-Vérifiez que `node --version` indique Node.js 16 ou plus récent. Si la version fournie par votre distribution est plus ancienne, installez une version Node.js plus récente depuis une source APT adaptée à votre distribution avant de continuer.
+Check that `node --version` reports Node.js 16 or newer. If your distribution provides an older version, install a newer Node.js version from an APT source suitable for your distribution before continuing.
 
 ---
 
-## Installation & Lancement
+## Install and Run
 
 ```bash
-# Cloner le projet
+# Clone the repository
 git clone https://github.com/MinerBigWhale/StageStacker.git
 cd StageStacker
 
-# Installer les dépendances JavaScript à partir du lockfile
+# Install JavaScript dependencies from the lockfile
 npm ci
 
-# Démarrer le serveur
+# Start the server
 npm start
 ```
 
-Avant le démarrage, vérifiez que les exécutables sont accessibles : `node --version`, `npm --version`, `mpv --version`, `ffmpeg -version`, `ffprobe -version` et `yt-dlp --version`.
+Before starting, verify that the required commands are available: `node --version`, `npm --version`, `mpv --version`, `ffmpeg -version`, `ffprobe -version`, and `yt-dlp --version`.
 
-Accédez à l'interface sur : `http://localhost:3000`
-Vous pouvez y acceder (Verifiez votre firewall) a distance via l'ip de votre server.
-
-Les medias se jouent sur le server, pas sur le client.
+Open the UI at `http://localhost:3000`.
 
 ## Tests
 
-Lancer les tests avec `npm test`. Les processus MPV et les appels ffprobe sont simulés; les routes API et le rendu UI sont testés localement. Aucun média ni service externe n'est nécessaire.
+Run the test suite with `npm test`. MPV processes and FFprobe calls are simulated; API routes and UI rendering are tested locally. No media or external services are required.
 
 ---
 
-# Structure du Projet
+## Project Structure
 
 ```text
-├── plugins/           # Logique des Plugins (Audio, Video, Base)
-├── public/            # Interface Web (HTML, CSS, JS)
-├── stacks/            # Stockage des fichiers .stack
-├── .temp/             # Dossier d'extraction temporaire
-├── BasePlugin.js      # Classe parente des cues
-├── PlaybackEngine.js  # Chef d'orchestre du show
-├── StackManager.js    # Gestionnaire de fichiers et d'archives
-└── index.js           # API Express et serveur WebSocket
+├── src/
+│   ├── plugins/       # Cue plugins (audio, video, streams, and more)
+│   ├── public/        # Web UI assets
+│   ├── BasePlugin.js  # Base class for cues
+│   ├── PlaybackEngine.js
+│   ├── StackManager.js
+│   └── index.js       # Express API and WebSocket server
+├── stacks/            # .stack show files
+├── test/              # Automated tests
+└── package.json
 ```
-
-
-

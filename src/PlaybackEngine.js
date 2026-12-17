@@ -32,13 +32,13 @@ class PlaybackEngine extends EventEmitter {
       this.wss.broadcast({ type: 'engine:fullscreen', active: this.isFullscreen, screenNum: this.fullscreenNum });
   }
 
-  // L'index.js passera l'objet global qui contient la liste .cues
+  // index.js passes the global object containing the .cues list.
   setContext(context) {
     this.context = context;
   }
 
   /**
-   * Enregistre une Cue et lui donne accès à l'engine
+   * Registers a cue and gives it access to the engine.
    */
   registerCue(cue) {
     cue.engine = this;
@@ -48,7 +48,7 @@ class PlaybackEngine extends EventEmitter {
   }
 
   /**
-   * Déclenche une Cue manuellement
+   * Manually triggers a cue.
    */
   async triggerCue(cue) {
     try {

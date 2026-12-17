@@ -42,6 +42,16 @@ test('StackManager moves cues without changing order for out-of-range destinatio
   assert.deepEqual(stack.cues, ['second', 'third', 'first']);
 });
 
+test('StackManager deletes a cue by ID and leaves other cues intact', () => {
+  const first = { id: 'first' };
+  const second = { id: 'second' };
+  const stack = { cues: [first, second] };
+
+  assert.equal(StackManager.deleteCue(stack, 'first'), first);
+  assert.deepEqual(stack.cues, [second]);
+  assert.equal(StackManager.deleteCue(stack, 'missing'), null);
+});
+
 test('StackManager saves and reloads a stack archive and temporary show', async () => {
   await withTempDirectory(async root => {
     const stack = await StackManager.createNewStack('Archive Test', root);
@@ -50,6 +60,8 @@ test('StackManager saves and reloads a stack archive and temporary show', async 
 
     const archivePath = path.join(root, 'archive.stack');
     await StackManager.saveShowToStack(stack, archivePath);
+    const archivedConfig = JSON.parse(new AdmZip(archivePath).readAsText('show.json'));
+    assert.equal(archivedConfig.filename, 'archive.stack');
     const extractRoot = path.join(root, 'extracted');
     fs.mkdirSync(extractRoot);
 
@@ -63,6 +75,8 @@ test('StackManager saves and reloads a stack archive and temporary show', async 
     const tempRoot = path.join(root, 'temp');
     fs.mkdirSync(tempRoot);
     await StackManager.saveShowToTemp(loaded, tempRoot);
+    const tempConfig = JSON.parse(fs.readFileSync(path.join(tempRoot, 'show.json'), 'utf8'));
+    assert.equal(tempConfig.filename, 'archive.stack');
     const restored = StackManager.loadShowFromTemp(tempRoot);
     assert.equal(restored.showConfig.name, 'Archive Test');
     assert.equal(restored.cues[0].url, 'https://example.test/live.m3u8');

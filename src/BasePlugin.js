@@ -4,7 +4,7 @@ const path = require('path');
 /** BasePlugin
  * extends this class to create new plugins
  * add new plugin class to index.js StackManager.registerCueClasses({NewPlugin});
- * Here is an exemple Plugin
+ * Here is an example plugin.
 
 class NewPlugin extends BasePlugin {
   constructor(config = {}) {
@@ -99,7 +99,7 @@ class BasePlugin {
 
   setEngine(engine) {
     this.engine = engine;
-    // On vérifie si l'engine a une méthode de registre
+    // Register the cue if the engine supports it.
     if (this.engine.registerCue) {
       this.engine.registerCue(this);
     }
@@ -113,12 +113,12 @@ class BasePlugin {
   resolveMediaAsset(filename) {
     if (!filename) return '';
 
-    // Si le chemin est déjà absolu, on le garde tel quel
+    // Keep the path unchanged if it is already absolute.
     if (path.isAbsolute(filename)) {
       return filename;
     }
 
-    // Sinon on résout par rapport au dossier média de la stack
+    // Otherwise, resolve it relative to the stack's media directory.
     if (!this.mediaRoot) {
       console.warn(`Warning: mediaRoot not set for ${this.id}. Returning filename only.`);
       return filename;
@@ -127,7 +127,7 @@ class BasePlugin {
     return path.resolve(this.mediaRoot, filename);
   }
 
-  // Méthode interne partagée
+  // Shared internal method.
   async _executeStart() {
     if (this.stopAudio) { this.engine.stopAllAudio(); }
     if (this.stopVideo) { this.engine.stopAllVideo(); }
@@ -163,7 +163,7 @@ class BasePlugin {
     }
   }
 
-  // Appelé par l'API (Forçage manuel)
+  // Called by the API to force-start the cue.
   async forceStart() {
     console.log(`[${this.name}] Forced start : starting immediately.`);
     if (this.timeoutid) { clearTimeout(this.timeoutid); this.timeoutid = null; this.triggeredAt = null; this.pausedAt = null; }

@@ -14,13 +14,13 @@ const wsUrl = `${protocol}//${window.location.hostname}:${window.location.port}`
 const socket = new WebSocket(wsUrl);
 
 socket.onopen = () => {
-    console.log("Connecté au serveur WebSocket");
-    statusEl.innerText = "Connecté";
+    console.log("Connected to the WebSocket server");
+    statusEl.innerText = "Connected";
 };
 
 socket.onclose = () => {
-    console.warn("WebSocket déconnecté. Tentative de reconnexion...");
-    statusEl.innerText = "Déconnecté";
+    console.warn("WebSocket disconnected. Reconnecting...");
+    statusEl.innerText = "Disconnected";
     setTimeout(() => window.location.reload(), 5000);
 };
 
@@ -56,7 +56,11 @@ socket.onmessage = (event) => {
         renderCue(data.cue);
     }
     if (data.type === 'cue:changed'){
-        loadConfig(data.cue.id);
+        if (data.key === 'name' || data.key === 'stopVideo') {
+            refreshUI();
+        } else if (data.cue?.id) {
+            loadConfig(data.cue.id);
+        }
     }
     /*if (data.event === 'audio_peak') {
         const activeIds = payload.map(p => p.cue);
@@ -64,7 +68,7 @@ socket.onmessage = (event) => {
         payload.forEach(item => {
             let container = document.getElementById(`vu-cont-${item.cue}`);
             
-            // Si le VU mètre n'existe pas, on le crée
+            // Create the VU meter if it does not exist.
             if (!container) {
                 container = document.createElement('div');
                 container.id = `vu-cont-${item.cue}`;
@@ -76,16 +80,16 @@ socket.onmessage = (event) => {
                 audioMonitor.appendChild(container);
             }
 
-            // Mise à jour de la barre
+            // Update the meter bar.
             const fill = container.querySelector('.vu-fill');
             const level = (item.peaks || 0) * 100;
             fill.style.width = `${level}%`;
             
-            // Couleur rouge si saturation (> 0.9)
+            // Use red when the signal is clipping (> 0.9).
             fill.style.backgroundColor = item.peaks > 0.9 ? '#ff4d4d' : '#28a745';
         });
 
-        // Nettoyage : retire les VU mètres des cues qui ont fini de jouer
+        // Remove meters for cues that have finished playing.
         Array.from(audioMonitor.children).forEach(child => {
             const id = child.id.replace('vu-cont-', '');
             if (!activeIds.includes(id)) child.remove();
@@ -136,7 +140,7 @@ async function handleFullscreenToggle() {
     const screenNum = document.getElementById('screen-selector').value;
     const btn = document.getElementById('btn-fullscreen-toggle');
     
-    // Inversion de l'état actuel pour l'envoi
+    // Invert the current state before sending it.
     const targetState = !_isFullscreen;
     
     try {
@@ -152,7 +156,7 @@ async function handleFullscreenToggle() {
         
         screenNum.value = data.screen; 
         
-        // Mise à jour visuelle du bouton
+        // Update the button's appearance.
         if (data.fullscreen) {
             btn.innerText = `ON AIR`;
             btn.className = 'btn-on';
@@ -166,8 +170,8 @@ async function handleFullscreenToggle() {
 
 
     } catch (err) {
-        console.error("Erreur Display API:", err);
-        statusEl.innerText = "Erreur de communication avec le serveur";
+        console.error("Display API error:", err);
+        statusEl.innerText = "Server communication error";
     }
 }
 
@@ -191,26 +195,44 @@ async function refreshUI  () {
     const data = await res.json();
     if (data.success) {
         renderShow(data);
-        statusEl.innerText = "Show chargé";
+        statusEl.innerText = "Show loaded";
     }
 }
 
 function deleteStack(event, name) {
     event.stopPropagation(); 
-    if(confirm(`Supprimer ${name} ?`)) {
+    if(confirm(`Delete ${name}?`)) {
         fetch(`/api/stack/delete/${name}`, { method: 'DELETE' })
         .then(res => res.json())
         .then(data => {
             if (data.success) {
                 fetchStacks();
-                statusEl.innerText = "Stack supprimée";
+                statusEl.innerText = "Stack deleted";
             }
         });
     }
 }
 
+async function deleteCue(cueId) {
+    if (!confirm('Delete this cue?')) return;
+
+    try {
+        const response = await fetch(`/api/stack/cues/delete/${encodeURIComponent(cueId)}`, {
+            method: 'DELETE',
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+            throw new Error(data.error || `Failed to delete cue (${response.status})`);
+        }
+        statusEl.innerText = 'Cue deleted';
+    } catch (error) {
+        console.error('Failed to delete cue:', error);
+        statusEl.innerText = 'Failed to delete cue';
+    }
+}
+
 async function createStack() {
-    const name = prompt("Nom du nouveau show ?");
+    const name = prompt("Name of the new show?");
     if (!name) return;
         const res = await fetch('/api/stack/new', {
         method: 'POST',
@@ -220,24 +242,26 @@ async function createStack() {
 }
 
 async function saveStack() {
-    const file = prompt("Nom du fichier de sauvegarde ?");
-    if (!file) return;
-    if (!confirm("Voulez-vous enregistrer le show actuel ?")) return;
-    const res = await fetch(`/api/stack/save/${file}`, { method: 'POST' });
+    const showInfo = document.getElementById('show-info');
+    const currentFilename = showInfo.dataset.filename || showInfo.dataset.showName || '';
+    const file = prompt("Name of the saved stack file?", currentFilename);
+    if (!file || !file.trim()) return;
+    if (!confirm("Save the current show?")) return;
+    const res = await fetch(`/api/stack/save/${encodeURIComponent(file.trim())}`, { method: 'POST' });
     const data = await res.json();
     if (data.success) {
-        statusEl.innerText = "Show enregistré";
+        statusEl.innerText = "Show saved";
         fetchStacks();
     }
 }
 
 async function loadStack(name) {
-    statusEl.innerText = `Chargement...`;
+    statusEl.innerText = "Loading...";
     const res = await fetch(`/api/stack/load/${name}`);
     const data = await res.json();
     if (data.success) {
         renderShow(data);
-        statusEl.innerText = "Show chargé";
+        statusEl.innerText = "Show loaded";
     }
 }
 
@@ -247,7 +271,7 @@ function formatMs(ms) {
     const totalSeconds = ms / 1000;
     const minutes = Math.floor(totalSeconds / 60);
     const seconds = Math.floor(totalSeconds % 60);
-    const tenths = Math.floor((ms % 1000) / 100); // Récupère le premier chiffre des ms
+    const tenths = Math.floor((ms % 1000) / 100); // Get the first digit of the milliseconds.
 
     const m = minutes.toString().padStart(2, '0');
     const s = seconds.toString().padStart(2, '0');
@@ -258,7 +282,11 @@ function formatMs(ms) {
 function renderShow(data) {
     cuesContainer.innerHTML = '';
     const showInfo   = document.getElementById('show-info');
-    showInfo.innerHTML = `<h2>${data.showConfig.name || ''}</h2> <span>${data.showConfig.filename || ''}</span>`;
+    const showName = data.showConfig.name || '';
+    const filename = data.showConfig.filename || '';
+    showInfo.dataset.showName = showName;
+    showInfo.dataset.filename = filename;
+    showInfo.innerHTML = `<h2>${showName}</h2> <span>${filename}</span>`;
 
     data.cues.forEach((cue, index) => renderCue(cue, index));
 }
@@ -277,7 +305,7 @@ function renderCue(cue, index= 0) {
 
         row.innerHTML = `
         <div data-id="${cue.id}" data-index="${index}" class="index-field" style="display:flex; flex-direction:row; gap: 10px;">
-            <div style="display:flex; flex-direction:column; gap: 10px;">
+            <div style="display:flex; flex-direction:column; gap: 0;">
             <button class="btn-secondary" style="height: 20px; padding: 0 10px;" onclick="moveCue(${index}, -1)">↑</button>
             <button class="btn-secondary" style="height:20px; padding: 0 10px;" onclick="moveCue(${index}, 1)">↓</button>
             </div>
@@ -302,7 +330,7 @@ function renderCue(cue, index= 0) {
         index = row.querySelector(".index-field").dataset.index
         row.innerHTML = `
         <div data-id="${cue.id}" data-index="${index}" class="index-field" style="display:flex; flex-direction:row; gap: 10px;">
-            <div style="display:flex; flex-direction:column; gap: 10px;">
+            <div style="display:flex; flex-direction:column; gap: 0;">
             <button class="btn-secondary" style="height: 20px; padding: 0 10px;" onclick="moveCue(${index}, -1)">↑</button>
             <button class="btn-secondary" style="height:20px; padding: 0 10px;" onclick="moveCue(${index}, 1)">↓</button>
             </div>
@@ -321,6 +349,8 @@ function renderCue(cue, index= 0) {
         `;
     }
 
+    row.dataset.type = cue.type;
+    row.dataset.stopVideo = String(Boolean(cue.stopVideo));
     setTimeout(() => loadConfig(cue.id), 1000); 
 }
 
@@ -337,7 +367,7 @@ async function loadConfig(cueId) {
 
     const panel = document.getElementById(`config-${cueId}`);
     
-    panel.innerHTML = 'Chargement...';
+    panel.innerHTML = 'Loading...';
 
     const res = await fetch(`/api/stack/cues/${cueId}/uiconfig`);
     const { config } = await res.json();
@@ -403,6 +433,8 @@ async function loadConfig(cueId) {
 
 function getTiming() {
     const rows = document.querySelectorAll('.cue-grid-row');
+    const timings = [];
+
     rows.forEach(row => {
         const index = parseFloat(row.querySelector('.index-field').dataset.index);
         const waterfallField = row.querySelector('.waterfall-bar');
@@ -423,12 +455,49 @@ function getTiming() {
         } else if (triggerType === 'after_previous') {
             previous = endp;     
         }
-   
-        waterfallField.dataset.begin = previous + delay;
-        waterfallField.dataset.end = previous + delay + duration;
 
-        waterfallField.style.left = `${(previous + delay) * 5}px`;
-        waterfallField.style.width = `${Math.max(duration * 5, 5)}px`;
+        const begin = previous + delay;
+        const end = begin + duration;
+        const displayDuration = duration === 0 ? 10 : duration;
+        waterfallField.dataset.begin = begin;
+        waterfallField.dataset.end = end;
+        timings.push({
+            waterfallField,
+            begin,
+            displayDuration,
+            triggerType,
+            type: row.dataset.type,
+            stopsVideo: row.dataset.stopVideo === 'true',
+        });
+    });
+
+    timings.forEach((timing, index) => {
+        if (timing.type !== 'ImagePlugin') return;
+
+        const stopIndex = timings.findIndex((candidate, candidateIndex) => (
+            candidateIndex > index && candidate.stopsVideo
+        ));
+        const isLinkedToStop = stopIndex > index && timings
+            .slice(index + 1, stopIndex + 1)
+            .every(candidate => ['with_previous', 'after_previous'].includes(candidate.triggerType));
+
+        if (isLinkedToStop) {
+            const stopTiming = timings[stopIndex];
+            const stopEnd = stopTiming.begin + stopTiming.displayDuration;
+            timing.displayDuration = Math.max(0, stopEnd - timing.begin);
+        } else {
+            timing.extendToTimelineEnd = true;
+        }
+    });
+
+    const maxEnd = timings.reduce((highest, timing) => Math.max(highest, timing.begin + timing.displayDuration), 0);
+    timings.forEach(({ waterfallField, begin, displayDuration, extendToTimelineEnd }) => {
+        const visualEnd = extendToTimelineEnd ? maxEnd : begin + displayDuration;
+        const beginPercent = maxEnd > 0 ? begin / maxEnd * 100 : 0;
+        const durationPercent = maxEnd > 0 ? Math.max(0, visualEnd - begin) / maxEnd * 100 : 0;
+
+        waterfallField.style.left = `${beginPercent}%`;
+        waterfallField.style.width = `${durationPercent}%`;
     });
 }
 
@@ -448,14 +517,14 @@ const uploadFile = async (event, cueId, key) => {
     const data = await res.json();
 
     if (data.success) {
-        // 2. Mettre à jour la config de la cue avec le NOM du fichier
+        // 2. Update the cue configuration with the file name.
         await fetch(`/api/stack/cues/${cueId}/config/${key}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ value: data.filename })
         });
 
-        // 3. Rafraîchir l'interface (Waterfall, Durée, etc.)
+        // 3. Refresh the interface (waterfall, duration, and other fields).
         refreshUI();
     }
 };
@@ -499,7 +568,7 @@ function createField(cueId, field, currentValue) {
             const textInput = document.createElement('input');
             textInput.type = 'text';
             textInput.value = currentValue || '';
-            textInput.placeholder = "Nom du fichier...";
+            textInput.placeholder = "File name...";
             
             fileInput = document.createElement('input');
             fileInput.type = 'file';
@@ -509,11 +578,11 @@ function createField(cueId, field, currentValue) {
             wrapper.appendChild(textInput);
             wrapper.appendChild(fileInput);
             
-            // L'événement se branche sur l'input texte
+            // Listen for changes to the text input.
             textInput.onchange = (e) => updateValue(cueId, field.key, e.target.value);
             return wrapper;
 
-        default: // 'text' ou autre
+        default: // 'text' or another type
             input = document.createElement('input');
             input.type = 'text';
             input.value = currentValue || '';
@@ -525,7 +594,7 @@ function createField(cueId, field, currentValue) {
 
     if (field.readonly) { input.disabled = true; input.readonly = true; }
 
-    // Gestion universelle du changement
+    // Handle changes for all input types.
     input.onchange = async (e) => {
         let value;
         if (field.type === 'toggle') value = e.target.checked;

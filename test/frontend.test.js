@@ -11,9 +11,12 @@ async function createBrowser(config = { tabs: [] }) {
     runScripts: 'outside-only',
   });
   const requests = [];
+  let socket;
 
   dom.window.WebSocket = class {
-    constructor() {}
+    constructor() {
+      socket = this;
+    }
   };
   dom.window.fetch = async url => {
     requests.push(url);
@@ -35,7 +38,7 @@ async function createBrowser(config = { tabs: [] }) {
   const appSource = fs.readFileSync(path.join(__dirname, '../src/public/app.js'), 'utf8');
   dom.window.eval(appSource);
   await new Promise(resolve => setTimeout(resolve, 0));
-  return { dom, requests };
+  return { dom, requests, socket };
 }
 
 test('UI formats cue durations consistently', async () => {
@@ -44,6 +47,39 @@ test('UI formats cue durations consistently', async () => {
     assert.equal(dom.window.formatMs(65432), '01:05.4');
     assert.equal(dom.window.formatMs(0), '00:00.0');
     assert.equal(dom.window.formatMs(Number.NaN), '00:00.0');
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('UI prefills the save prompt with the current stack filename', async () => {
+  const { dom } = await createBrowser();
+  let promptDefault;
+
+  try {
+    dom.window.renderShow({
+      showConfig: { name: 'Winter Show', filename: 'winter.stack' },
+      cues: [],
+    });
+    dom.window.prompt = (message, defaultValue) => {
+      promptDefault = defaultValue;
+      return null;
+    };
+
+    await dom.window.saveStack();
+
+    assert.equal(promptDefault, 'winter.stack');
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('UI places plugin add controls alongside the show title', async () => {
+  const { dom } = await createBrowser();
+  try {
+    const toolbar = dom.window.document.querySelector('.show-toolbar');
+    assert.equal(dom.window.document.getElementById('show-info').parentElement, toolbar);
+    assert.equal(dom.window.document.getElementById('plugin-controls').parentElement, toolbar);
   } finally {
     dom.window.close();
   }
@@ -99,6 +135,268 @@ test('UI renders configuration fields in server-declared order without per-field
       requests.filter(url => url.includes('/config/')),
       []
     );
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('UI reloads the cue table when a cue name changes', async () => {
+  const { dom, socket } = await createBrowser();
+
+  try {
+    dom.window.fetch = async url => {
+      if (url !== '/api/stack/refresh') throw new Error(`Unexpected request: ${url}`);
+      return {
+        ok: true,
+        json: async () => ({
+          success: true,
+          showConfig: { name: 'Updated Show' },
+          cues: [{
+            id: 'cue-1',
+            name: 'Renamed cue',
+            icon: '🔊',
+            triggerType: 'manually',
+            duration: 0,
+            delay: 0,
+            color: '#007bff',
+          }],
+        }),
+      };
+    };
+
+    socket.onmessage({
+      data: JSON.stringify({
+        type: 'cue:changed',
+        cue: { id: 'cue-1' },
+        key: 'name',
+      }),
+    });
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    assert.equal(
+      dom.window.document.querySelector('.name-field .value').textContent,
+      'Renamed cue'
+    );
+    assert.equal(dom.window.document.querySelector('#show-info h2').textContent, 'Updated Show');
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('UI reloads cue metadata when its stop-video setting changes', async () => {
+  const { dom, socket } = await createBrowser();
+
+  try {
+    dom.window.fetch = async url => {
+      if (url !== '/api/stack/refresh') throw new Error(`Unexpected request: ${url}`);
+      return {
+        ok: true,
+        json: async () => ({
+          success: true,
+          showConfig: { name: 'Test Show' },
+          cues: [{
+            id: 'cue-1',
+            type: 'StopPlugin',
+            name: 'Stop video',
+            stopVideo: true,
+            icon: '🛑',
+            triggerType: 'manually',
+            duration: 0,
+            delay: 0,
+            color: '#a61c1c',
+          }],
+        }),
+      };
+    };
+
+    socket.onmessage({
+      data: JSON.stringify({
+        type: 'cue:changed',
+        cue: { id: 'cue-1' },
+        key: 'stopVideo',
+      }),
+    });
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    assert.equal(dom.window.document.getElementById('row-cue-1').dataset.stopVideo, 'true');
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('UI scales waterfall cue positions and widths to the latest end time', async () => {
+  const { dom } = await createBrowser();
+  const document = dom.window.document;
+
+  try {
+    const cues = [
+      { index: 0, trigger: 'manually', delay: 0, duration: 10 },
+      { index: 1, trigger: 'after_previous', delay: 2, duration: 8 },
+      { index: 2, trigger: 'with_previous', delay: 3, duration: 5 },
+    ];
+
+    cues.forEach(({ index, trigger, delay, duration }) => {
+      const row = document.createElement('div');
+      row.className = 'cue-grid-row';
+      row.innerHTML = `
+        <div class="index-field" data-index="${index}"></div>
+        <div class="triggertype-field" data-value="${trigger}"></div>
+        <div class="delay-field" data-value="${delay}"></div>
+        <div class="duration-field" data-value="${duration}"></div>
+        <div class="waterfall-cell">
+          <div class="waterfall-bar" data-index="${index}" data-begin="0" data-end="0"></div>
+        </div>
+      `;
+      document.getElementById('cues-container').appendChild(row);
+    });
+
+    dom.window.getTiming();
+
+    const bars = Array.from(document.querySelectorAll('.waterfall-bar'));
+    assert.deepEqual(bars.map(bar => [bar.style.left, bar.style.width]), [
+      ['0%', '50%'],
+      ['60%', '40%'],
+      ['75%', '25%'],
+    ]);
+    assert.deepEqual(bars.map(bar => [bar.dataset.begin, bar.dataset.end]), [
+      ['0', '10'],
+      ['12', '20'],
+      ['15', '20'],
+    ]);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('UI gives zero-duration waterfall cues a 10-second display width', async () => {
+  const { dom } = await createBrowser();
+  const document = dom.window.document;
+
+  try {
+    [
+      { index: 0, duration: 20 },
+      { index: 1, duration: 0 },
+    ].forEach(({ index, duration }) => {
+      const row = document.createElement('div');
+      row.className = 'cue-grid-row';
+      row.innerHTML = `
+        <div class="index-field" data-index="${index}"></div>
+        <div class="triggertype-field" data-value="manually"></div>
+        <div class="delay-field" data-value="0"></div>
+        <div class="duration-field" data-value="${duration}"></div>
+        <div class="waterfall-cell">
+          <div class="waterfall-bar" data-index="${index}" data-begin="0" data-end="0"></div>
+        </div>
+      `;
+      document.getElementById('cues-container').appendChild(row);
+    });
+
+    dom.window.getTiming();
+
+    const bars = Array.from(document.querySelectorAll('.waterfall-bar'));
+    assert.deepEqual(bars.map(bar => bar.style.width), ['100%', '50%']);
+    assert.deepEqual(bars.map(bar => bar.dataset.end), ['20', '0']);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('UI extends an image waterfall bar through a linked stop-video cue', async () => {
+  const { dom } = await createBrowser();
+  const document = dom.window.document;
+
+  try {
+    const cues = [
+      { type: 'ImagePlugin', trigger: 'manually', delay: 0, duration: 0 },
+      { type: 'VideoPlugin', trigger: 'with_previous', delay: 5, duration: 10 },
+      { type: 'StopPlugin', trigger: 'after_previous', delay: 2, duration: 0, stopVideo: true },
+      { type: 'AudioPlugin', trigger: 'manually', delay: 0, duration: 40 },
+    ];
+
+    cues.forEach(({ type, trigger, delay, duration, stopVideo = false }, index) => {
+      const row = document.createElement('div');
+      row.className = 'cue-grid-row';
+      row.dataset.type = type;
+      row.dataset.stopVideo = String(stopVideo);
+      row.innerHTML = `
+        <div class="index-field" data-index="${index}"></div>
+        <div class="triggertype-field" data-value="${trigger}"></div>
+        <div class="delay-field" data-value="${delay}"></div>
+        <div class="duration-field" data-value="${duration}"></div>
+        <div class="waterfall-cell">
+          <div class="waterfall-bar" data-index="${index}" data-begin="0" data-end="0"></div>
+        </div>
+      `;
+      document.getElementById('cues-container').appendChild(row);
+    });
+
+    dom.window.getTiming();
+
+    const bars = Array.from(document.querySelectorAll('.waterfall-bar'));
+    const imageEnd = parseFloat(bars[0].style.left) + parseFloat(bars[0].style.width);
+    const stopVideoEnd = parseFloat(bars[2].style.left) + parseFloat(bars[2].style.width);
+    assert.equal(imageEnd, stopVideoEnd);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('UI extends an unlinked image waterfall bar to the timeline end', async () => {
+  const { dom } = await createBrowser();
+  const document = dom.window.document;
+
+  try {
+    const cues = [
+      { type: 'ImagePlugin', trigger: 'manually', duration: 0 },
+      { type: 'StopPlugin', trigger: 'manually', duration: 0, stopVideo: true },
+      { type: 'VideoPlugin', trigger: 'manually', duration: 20 },
+    ];
+
+    cues.forEach(({ type, trigger, duration, stopVideo = false }, index) => {
+      const row = document.createElement('div');
+      row.className = 'cue-grid-row';
+      row.dataset.type = type;
+      row.dataset.stopVideo = String(stopVideo);
+      row.innerHTML = `
+        <div class="index-field" data-index="${index}"></div>
+        <div class="triggertype-field" data-value="${trigger}"></div>
+        <div class="delay-field" data-value="0"></div>
+        <div class="duration-field" data-value="${duration}"></div>
+        <div class="waterfall-cell">
+          <div class="waterfall-bar" data-index="${index}" data-begin="0" data-end="0"></div>
+        </div>
+      `;
+      document.getElementById('cues-container').appendChild(row);
+    });
+
+    dom.window.getTiming();
+
+    const imageBar = document.querySelector('.waterfall-bar');
+    assert.equal(imageBar.style.left, '0%');
+    assert.equal(imageBar.style.width, '100%');
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('UI sends cue deletion to the API after confirmation', async () => {
+  const { dom } = await createBrowser();
+  let deletionRequest;
+
+  try {
+    dom.window.confirm = () => true;
+    dom.window.fetch = async (url, options) => {
+      deletionRequest = { url, method: options.method };
+      return { ok: true, json: async () => ({ success: true }) };
+    };
+
+    await dom.window.deleteCue('cue id');
+
+    assert.deepEqual(deletionRequest, {
+      url: '/api/stack/cues/delete/cue%20id',
+      method: 'DELETE',
+    });
+    assert.equal(dom.window.document.getElementById('status').innerText, 'Cue deleted');
   } finally {
     dom.window.close();
   }

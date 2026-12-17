@@ -200,7 +200,7 @@ class VideoPlugin extends BasePlugin {
   }
   
   getUiColor() {    
-    return '#990000';  ;
+    return '#750099';  ;
   }
   getUiIcon() { return '🎬'; }
 
