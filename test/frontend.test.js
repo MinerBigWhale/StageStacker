@@ -85,6 +85,85 @@ test('UI places plugin add controls alongside the show title', async () => {
   }
 });
 
+test('UI disables cue editing controls while On Air and restores them afterward', async () => {
+  const { dom, socket } = await createBrowser({
+    tabs: [{
+      label: 'Content',
+      fields: [
+        { key: 'message', label: 'Message', type: 'text', value: 'Hello' },
+        { key: 'duration', label: 'Duration', type: 'number', value: 1, readonly: true },
+      ],
+    }],
+  });
+  const document = dom.window.document;
+
+  try {
+    dom.window.renderCue({
+      id: 'cue-1',
+      type: 'MessagePlugin',
+      name: 'Message',
+      icon: '💬',
+      triggerType: 'manually',
+      duration: 0,
+      delay: 0,
+      color: '#6a4c93',
+    });
+    await dom.window.loadConfig('cue-1');
+
+    const addButton = document.createElement('button');
+    addButton.className = 'plugin-add-button';
+    document.getElementById('plugin-controls').appendChild(addButton);
+
+    const configPanel = document.getElementById('config-cue-1');
+    configPanel.classList.add('active');
+    let configInput = document.getElementById('cue-1-message');
+    let readonlyInput = document.getElementById('cue-1-duration');
+
+    socket.onmessage({
+      data: JSON.stringify({ type: 'engine:fullscreen', active: true, screenNum: 1 }),
+    });
+
+    const row = document.getElementById('row-cue-1');
+    assert.equal(addButton.disabled, true);
+    assert.equal(row.querySelectorAll('.cue-move-button:disabled').length, 2);
+    assert.equal(row.querySelector('.btn-inline-edit').disabled, true);
+    assert.equal(row.querySelector('.btn-inline-delete').disabled, true);
+    assert.equal(configInput.disabled, true);
+    assert.equal(readonlyInput.disabled, true);
+    assert.equal(configPanel.classList.contains('active'), true);
+
+    await dom.window.loadConfig('cue-1');
+    configInput = document.getElementById('cue-1-message');
+    readonlyInput = document.getElementById('cue-1-duration');
+    assert.equal(configInput.disabled, true);
+
+    let requests = 0;
+    dom.window.fetch = async () => {
+      requests += 1;
+      return { ok: true, json: async () => ({ success: true }) };
+    };
+    dom.window.confirm = () => true;
+    await dom.window.addCue('MessagePlugin');
+    await dom.window.moveCue(0, 1);
+    await dom.window.deleteCue('cue-1');
+    await dom.window.updateValue('cue-1', 'name', 'Changed');
+    assert.equal(requests, 0);
+
+    socket.onmessage({
+      data: JSON.stringify({ type: 'engine:fullscreen', active: false, screenNum: 1 }),
+    });
+
+    assert.equal(addButton.disabled, false);
+    assert.equal(row.querySelector('.cue-move-button').disabled, false);
+    assert.equal(row.querySelector('.btn-inline-edit').disabled, false);
+    assert.equal(row.querySelector('.btn-inline-delete').disabled, false);
+    assert.equal(configInput.disabled, false);
+    assert.equal(readonlyInput.disabled, true);
+  } finally {
+    dom.window.close();
+  }
+});
+
 test('UI renders configuration fields in server-declared order without per-field requests', async () => {
   const config = {
     tabs: [{

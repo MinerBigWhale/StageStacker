@@ -1,4 +1,6 @@
 const assert = require('assert').strict;
+const os = require('os');
+const path = require('path');
 const BasePlugin = require('../src/BasePlugin');
 const { test, withFakeClock } = require('./support');
 
@@ -34,11 +36,13 @@ test('BasePlugin applies cue defaults and serializes configured values', () => {
 });
 
 test('BasePlugin resolves relative assets from stack context and preserves absolute paths', () => {
+  const mediaRoot = path.join(os.tmpdir(), 'shows', 'media');
+  const absoluteAsset = path.join(os.tmpdir(), 'assets', 'clip.mp4');
   const cue = new BasePlugin();
-  cue.setStackContext({ mediaRoot: 'C:\\shows\\media', showRoot: 'C:\\shows' });
+  cue.setStackContext({ mediaRoot, showRoot: path.dirname(mediaRoot) });
 
-  assert.equal(cue.resolveMediaAsset('intro.mp4'), 'C:\\shows\\media\\intro.mp4');
-  assert.equal(cue.resolveMediaAsset('C:\\assets\\clip.mp4'), 'C:\\assets\\clip.mp4');
+  assert.equal(cue.resolveMediaAsset('intro.mp4'), path.resolve(mediaRoot, 'intro.mp4'));
+  assert.equal(cue.resolveMediaAsset(absoluteAsset), absoluteAsset);
   assert.equal(cue.resolveMediaAsset(''), '');
 });
 

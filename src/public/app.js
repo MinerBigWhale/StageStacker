@@ -34,6 +34,7 @@ socket.onmessage = (event) => {
         btn.innerText = _isFullscreen ? 'ON AIR' : 'OFF AIR';
         btn.className = _isFullscreen ? 'btn-on' : 'btn-off';
         const slct = document.getElementById('screen-selector').value = _screenNum;
+        updateOnAirConfigurationLock();
     }
     if (data.type === 'cue:started'){
         const cueRow = document.getElementById(`row-${data.id}`);
@@ -98,6 +99,7 @@ socket.onmessage = (event) => {
 }
 
 async function addCue(type) {
+    if (_isFullscreen) return;
     await fetch('/api/stack/cues/add', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
@@ -124,9 +126,11 @@ async function loadPluginButtons() {
         button.addEventListener('click', () => addCue(type));
         controls.appendChild(button);
     });
+    updateOnAirConfigurationLock();
 }
 
 async function moveCue(index, direction) {
+    if (_isFullscreen) return;
     const from = index;
     const to = index + direction;
     await fetch('/api/stack/cues/move', {
@@ -153,6 +157,7 @@ async function handleFullscreenToggle() {
         
         _isFullscreen = data.fullscreen; 
         _screenNum = data.screen;
+        updateOnAirConfigurationLock();
         
         screenNum.value = data.screen; 
         
@@ -214,6 +219,7 @@ function deleteStack(event, name) {
 }
 
 async function deleteCue(cueId) {
+    if (_isFullscreen) return;
     if (!confirm('Delete this cue?')) return;
 
     try {
@@ -306,8 +312,8 @@ function renderCue(cue, index= 0) {
         row.innerHTML = `
         <div data-id="${cue.id}" data-index="${index}" class="index-field" style="display:flex; flex-direction:row; gap: 10px;">
             <div style="display:flex; flex-direction:column; gap: 0;">
-            <button class="btn-secondary" style="height: 20px; padding: 0 10px;" onclick="moveCue(${index}, -1)">↑</button>
-            <button class="btn-secondary" style="height:20px; padding: 0 10px;" onclick="moveCue(${index}, 1)">↓</button>
+            <button class="btn-secondary cue-move-button" style="height: 20px; padding: 0 10px;" onclick="moveCue(${index}, -1)">↑</button>
+            <button class="btn-secondary cue-move-button" style="height:20px; padding: 0 10px;" onclick="moveCue(${index}, 1)">↓</button>
             </div>
             <span style="align-self:center">${index + 1}</span>
         </div>
@@ -331,8 +337,8 @@ function renderCue(cue, index= 0) {
         row.innerHTML = `
         <div data-id="${cue.id}" data-index="${index}" class="index-field" style="display:flex; flex-direction:row; gap: 10px;">
             <div style="display:flex; flex-direction:column; gap: 0;">
-            <button class="btn-secondary" style="height: 20px; padding: 0 10px;" onclick="moveCue(${index}, -1)">↑</button>
-            <button class="btn-secondary" style="height:20px; padding: 0 10px;" onclick="moveCue(${index}, 1)">↓</button>
+            <button class="btn-secondary cue-move-button" style="height: 20px; padding: 0 10px;" onclick="moveCue(${index}, -1)">↑</button>
+            <button class="btn-secondary cue-move-button" style="height:20px; padding: 0 10px;" onclick="moveCue(${index}, 1)">↓</button>
             </div>
             <span style="align-self:center">${index + 1}</span>
         </div>
@@ -351,10 +357,12 @@ function renderCue(cue, index= 0) {
 
     row.dataset.type = cue.type;
     row.dataset.stopVideo = String(Boolean(cue.stopVideo));
+    updateOnAirConfigurationLock();
     setTimeout(() => loadConfig(cue.id), 1000); 
 }
 
 async function toggleConfig(cueId) {
+    if (_isFullscreen) return;
     const panel = document.getElementById(`config-${cueId}`);
     if (panel.classList.contains('active')) {
         panel.classList.remove('active');
@@ -429,6 +437,29 @@ async function loadConfig(cueId) {
     });
 
     getTiming();
+    updateOnAirConfigurationLock();
+}
+
+function updateOnAirConfigurationLock() {
+    const locked = _isFullscreen;
+    document.querySelectorAll(
+        '#plugin-controls button, .cue-move-button, .btn-inline-edit, .btn-inline-delete'
+    ).forEach(button => {
+        button.disabled = locked;
+    });
+
+    document.querySelectorAll('.config-wrapper input, .config-wrapper select, .config-wrapper textarea')
+        .forEach(input => {
+            if (locked) {
+                if (input.dataset.disabledBeforeOnAir === undefined) {
+                    input.dataset.disabledBeforeOnAir = String(input.disabled);
+                }
+                input.disabled = true;
+            } else if (input.dataset.disabledBeforeOnAir !== undefined) {
+                input.disabled = input.dataset.disabledBeforeOnAir === 'true';
+                delete input.dataset.disabledBeforeOnAir;
+            }
+        });
 }
 
 function getTiming() {
@@ -509,6 +540,7 @@ function switchTab(cueId, index) {
 }
 
 const uploadFile = async (event, cueId, key) => {
+    if (_isFullscreen) return;
     const file = event.target.files[0];
     const formData = new FormData();
     formData.append('file', file);
@@ -609,6 +641,7 @@ function createField(cueId, field, currentValue) {
 
 
 async function updateValue(cueId, key, value) {
+    if (_isFullscreen) return;
     await fetch(`/api/stack/cues/${cueId}/config/${key}`, {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},

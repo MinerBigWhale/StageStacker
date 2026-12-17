@@ -79,6 +79,7 @@ main { display: flex; flex: 1; overflow: hidden; }
 .btn-inline-play { background: #28a745; border: none; color: white; padding: 5px 10px; border-radius: 4px; cursor: pointer; }
 .btn-inline-edit { background: #555; border: none; color: white; padding: 5px 10px; border-radius: 4px; cursor: pointer; }
 .btn-inline-delete { background: #993030; border: none; color: white; padding: 5px 10px; border-radius: 4px; cursor: pointer; }
+button:disabled, input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; opacity: 0.55; }
 
 .display-controls { display: flex; gap: 10px; align-items: center; }
 #btn-fullscreen-toggle { padding: 8px 20px; border-radius: 4px; border: none; cursor: pointer; font-weight: bold; transition: 0.3s; }

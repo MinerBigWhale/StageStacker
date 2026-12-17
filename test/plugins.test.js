@@ -1,5 +1,7 @@
 const assert = require('assert').strict;
 const ffmpeg = require('fluent-ffmpeg');
+const os = require('os');
+const path = require('path');
 const AudioPlugin = require('../src/plugins/AudioPlugin');
 const BlankPlugin = require('../src/plugins/BlankPlugin');
 const ImagePlugin = require('../src/plugins/ImagePlugin');
@@ -8,6 +10,8 @@ const StreamPlugin = require('../src/plugins/StreamPlugin');
 const VideoPlugin = require('../src/plugins/VideoPlugin');
 const { test } = require('./support');
 const processMocks = require('./mocks');
+
+const mediaRoot = path.resolve(os.tmpdir(), 'media');
 
 test('cue plugins serialize their own media fields and expose UI configuration', () => {
   const audio = new AudioPlugin({ id: 'audio', file: 'music.mp3', loop: true });
@@ -54,16 +58,16 @@ test('MPV-backed plugins launch with media-specific arguments and stop safely', 
   processMocks.reset();
 
   const audio = new AudioPlugin({ id: 'audio', file: 'music.mp3', loop: true });
-  audio.mediaRoot = 'C:\\media';
+  audio.mediaRoot = mediaRoot;
   await audio.start();
   const audioLaunch = processMocks.spawned[processMocks.spawned.length - 1];
   assert.equal(audioLaunch.command, 'mpv');
-  assert.ok(audioLaunch.args.includes('C:\\media\\music.mp3'));
+  assert.ok(audioLaunch.args.includes(path.join(mediaRoot, 'music.mp3')));
   assert.ok(audioLaunch.args.includes('--no-video'));
   assert.ok(audioLaunch.args.includes('--loop=inf'));
 
   const video = new VideoPlugin({ id: 'video', file: 'clip.mp4', muted: true, subtitles: true });
-  video.mediaRoot = 'C:\\media';
+  video.mediaRoot = mediaRoot;
   video.engine = {
     isFullscreen: true,
     fullscreenNum: 2,
@@ -76,7 +80,7 @@ test('MPV-backed plugins launch with media-specific arguments and stop safely', 
   assert.ok(videoLaunch.args.includes('--fs-screen=2'));
 
   const image = new ImagePlugin({ id: 'image', file: 'poster.png' });
-  image.mediaRoot = 'C:\\media';
+  image.mediaRoot = mediaRoot;
   await image.start();
   const imageLaunch = processMocks.spawned[processMocks.spawned.length - 1];
   assert.ok(imageLaunch.args.includes('--no-audio'));
@@ -131,17 +135,20 @@ test('audio and video metadata use ffprobe results and resolve media paths', asy
 
   try {
     const audio = new AudioPlugin({ file: 'music.mp3' });
-    audio.mediaRoot = 'C:\\media';
+    audio.mediaRoot = mediaRoot;
     await audio.getMetadata();
     assert.equal(audio.duration, 61.5);
     assert.match(audio.metadata, /Title: Test/);
 
     const video = new VideoPlugin({ file: 'clip.mp4' });
-    video.mediaRoot = 'C:\\media';
+    video.mediaRoot = mediaRoot;
     await video.getMetadata();
     assert.equal(video.duration, 61.5);
     assert.match(video.metadata, /Dimensions: 1280x720/);
-    assert.deepEqual(probes, ['C:\\media\\music.mp3', 'C:\\media\\clip.mp4']);
+    assert.deepEqual(probes, [
+      path.join(mediaRoot, 'music.mp3'),
+      path.join(mediaRoot, 'clip.mp4'),
+    ]);
   } finally {
     ffmpeg.ffprobe = originalProbe;
   }
@@ -158,7 +165,7 @@ test('player spawn errors complete the cue once and clear the process reference'
         ? { url: 'https://example.test/live.m3u8' }
         : { file: 'media.file' };
       const cue = new Plugin(config);
-      cue.mediaRoot = 'C:\\media';
+      cue.mediaRoot = mediaRoot;
       cue.engine = { completeCount: 0, notifyCueComplete() { this.completeCount += 1; } };
       if (Plugin === VideoPlugin) cue.engine.isFullscreen = false;
 
