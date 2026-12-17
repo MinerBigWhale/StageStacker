@@ -32,9 +32,7 @@
 - **Grid layout**: A responsive interface built with CSS Grid.
 
 ![Stage Stacker control interface showing the cue timeline and media controls](docs/images/stage-stacker-ui.png)
-
 ---
-
 ## System Requirements
 
 Stage Stacker requires the following system tools to be available on `PATH`:
@@ -126,3 +124,71 @@ Run the test suite with `npm test`. MPV processes and FFprobe calls are simulate
 ├── test/              # Automated tests
 └── package.json
 ```
+
+---
+
+## Creating Your Own Plugin
+
+Plugins are CommonJS classes that extend `BasePlugin`. Create a file under `src/plugins/`, implement the cue lifecycle, and expose any plugin-specific settings through `getUiConfig()`.
+
+For example, `src/plugins/MessagePlugin.js`:
+
+```js
+const BasePlugin = require('../BasePlugin');
+
+class MessagePlugin extends BasePlugin {
+  constructor(config = {}) {
+    super(config);
+    this.message = config.message ?? 'Hello from a custom cue';
+  }
+
+  async start() {
+    console.log(`[${this.name}] ${this.message}`);
+    this.onComplete();
+  }
+
+  async stop() {}
+  async pause() {}
+  async resume() {}
+
+  serialize() {
+    return {
+      ...super.serialize(),
+      type: 'MessagePlugin',
+      message: this.message,
+    };
+  }
+
+  getUiColor() {
+    return '#6a4c93';
+  }
+
+  getUiIcon() {
+    return '💬';
+  }
+
+  getUiConfig() {
+    return {
+      tabs: [
+        ...super.getUiConfig().tabs,
+        {
+          label: 'Content',
+          fields: [
+            { key: 'message', label: 'Message', type: 'text' },
+          ],
+        },
+      ],
+    };
+  }
+}
+
+module.exports = MessagePlugin;
+```
+
+Register the class in the `StackManager.registerCueClasses()` object in `src/index.js`:
+
+```js
+MessagePlugin: require('./plugins/MessagePlugin'),
+```
+
+The plugin will then appear in the UI's add-cue buttons. `start()` should call `this.onComplete()` when the cue has finished; plugins that keep running should stop their process in `stop()` and implement `pause()` and `resume()` if they support those controls. Add plugin tests and run them with `npm test`.
