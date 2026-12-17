@@ -8,6 +8,7 @@ const StackManager = require('./StackManager');
 const PlaybackEngine = require('./PlaybackEngine');
 const si = require('systeminformation');
 const { resolveInsideDirectory } = require('./safe-path');
+const attachWebSocketErrorHandler = require('./attach-websocket-error-handler');
 
 let ipaddresses = [];
 if (require.main === module) {
@@ -127,8 +128,11 @@ const server = http.createServer(app);
 const wss = new WebSocket.Server({ server });
 const engine = new PlaybackEngine(wss);
 
+attachWebSocketErrorHandler(wss, 'server');
+
 wss.on('connection', (ws, req) => {
-  console.log(`[WebSocket] OnConnection from=${req.client.remoteAddress}`);
+  attachWebSocketErrorHandler(ws, 'client connection');
+  console.log(`[WebSocket] OnConnection from=${req.socket.remoteAddress}`);
   ws.send(JSON.stringify({type: 'websocket:connected'}));
 });
 
