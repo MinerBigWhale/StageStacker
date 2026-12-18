@@ -1,6 +1,6 @@
 {
   "name": "stage-stacker",
-  "version": "0.1.0",
+  "version": "1.1.0",
   "description": "Headless show control engine with plugin-based cue sequencing and dedicated audio/video MPV plugins.",
   "main": "src/index.js",
   "type": "commonjs",
