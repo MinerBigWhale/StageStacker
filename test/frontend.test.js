@@ -224,6 +224,49 @@ test('UI disables cue editing controls while On Air and restores them afterward'
   }
 });
 
+test('UI displays active cue icons with hover names only while On Air', async () => {
+  const { dom, socket } = await createBrowser();
+  const document = dom.window.document;
+
+  try {
+    const strip = document.getElementById('active-cues-strip');
+    assert.equal(strip.hidden, true);
+
+    socket.onmessage({
+      data: JSON.stringify({
+        type: 'engine:active_cues',
+        cues: [
+          { id: 'cue-1', type: 'AudioPlugin', displayName: '<Intro>', icon: '🔊' },
+          { id: 'cue-2', type: 'VideoPlugin', displayName: 'Video', icon: '🎬' },
+        ],
+      }),
+    });
+
+    socket.onmessage({
+      data: JSON.stringify({ type: 'engine:fullscreen', active: true, screenNum: 1 }),
+    });
+
+    const icons = Array.from(strip.querySelectorAll('.active-cue-icon'));
+    assert.equal(strip.hidden, false);
+    assert.deepEqual(icons.map(icon => icon.textContent), ['🔊', '🎬']);
+    assert.deepEqual(icons.map(icon => icon.title), ['<Intro>', 'Video']);
+    assert.equal(icons[0].dataset.type, 'AudioPlugin');
+    assert.equal(strip.querySelector('img'), null);
+
+    socket.onmessage({
+      data: JSON.stringify({ type: 'engine:active_cues', cues: [] }),
+    });
+    assert.equal(strip.children.length, 0);
+
+    socket.onmessage({
+      data: JSON.stringify({ type: 'engine:fullscreen', active: false, screenNum: 1 }),
+    });
+    assert.equal(strip.hidden, true);
+  } finally {
+    dom.window.close();
+  }
+});
+
 test('UI renders configuration fields in server-declared order without per-field requests', async () => {
   const config = {
     tabs: [{

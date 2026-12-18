@@ -133,7 +133,16 @@ attachWebSocketErrorHandler(wss, 'server');
 wss.on('connection', (ws, req) => {
   attachWebSocketErrorHandler(ws, 'client connection');
   console.log(`[WebSocket] OnConnection from=${req.socket.remoteAddress}`);
-  ws.send(JSON.stringify({type: 'websocket:connected'}));
+  ws.send(JSON.stringify({ type: 'websocket:connected' }));
+  ws.send(JSON.stringify({
+    type: 'engine:fullscreen',
+    active: engine.isFullscreen,
+    screenNum: engine.fullscreenNum,
+  }));
+  ws.send(JSON.stringify({
+    type: 'engine:active_cues',
+    cues: engine.getActiveCueSummary(),
+  }));
 });
 
 // Helper for broadcasting
@@ -447,7 +456,7 @@ app.delete('/api/stack/cues/delete/:cue', async (req, res) => {
     await cue.triggerStop();
     StackManager.deleteCue(loadedStack, cueId);
     engine.loadedCues.delete(cueId);
-    engine.activeCues.delete(cueId);
+    engine.removeActiveCue(cueId);
     if (engine.LastCue?.id === cueId) {
       engine.LastCue = loadedStack.cues[cueIndex - 1] || 0;
     }
@@ -480,7 +489,7 @@ app.post('/api/engine/:cueId/stop', async (req, res) => {
 
   const error = await engine.runCueAction(cue, 'Stop', () => cue.triggerStop());
   engine.loadedCues.delete(cue.id);
-  engine.activeCues.delete(cue.id);
+  engine.removeActiveCue(cue.id);
   wss.broadcast({ type: 'cue:stop', id: cue.id });
   if (error) return res.status(500).json({ success: false, error });
   res.json({ success: true });

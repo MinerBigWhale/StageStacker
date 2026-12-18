@@ -6,6 +6,7 @@ function createCue(id, calls = []) {
   return {
     id,
     name: id,
+    type: `${id}Type`,
     peakValue: 0.5,
     volume: 0.75,
     engine: null,
@@ -38,6 +39,9 @@ function createCue(id, calls = []) {
     },
     setFullscreen(active) {
       calls.push(`${id}:fullscreen:${active}`);
+    },
+    getUiIcon() {
+      return `${id}-icon`;
     },
   };
 }
@@ -80,7 +84,11 @@ test('PlaybackEngine registers cues and tracks start and completion sequencing',
   await Promise.resolve();
   assert.equal(engine.activeCues.has('first'), false);
   assert.ok(calls.includes('next:previousCompleted'));
-  assert.equal(events[1].type, 'cue:complete');
+  assert.equal(events.find(event => event.type === 'cue:complete').id, 'first');
+  assert.deepEqual(events.filter(event => event.type === 'engine:active_cues').map(event => event.cues), [
+    [{ id: 'first', type: 'firstType', displayName: 'first', icon: 'first-icon' }],
+    [],
+  ]);
 });
 
 test('PlaybackEngine stops, pauses, and resumes the appropriate cues', async () => {
@@ -105,6 +113,9 @@ test('PlaybackEngine stops, pauses, and resumes the appropriate cues', async () 
   assert.ok(events.some(event => event.type === 'engine:all_paused'));
   assert.ok(events.some(event => event.type === 'engine:all_resumed'));
   assert.ok(events.some(event => event.type === 'engine:all_stopped'));
+  assert.deepEqual(events.filter(event => event.type === 'engine:active_cues').map(event => event.cues), [
+    [],
+  ]);
 });
 
 test('PlaybackEngine stops audio or video feeds independently', async () => {

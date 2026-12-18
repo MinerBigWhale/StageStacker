@@ -47,6 +47,28 @@ class PlaybackEngine extends EventEmitter {
     }
   }
 
+  getActiveCueSummary() {
+    return [...this.activeCues.values()].map(cue => ({
+      id: cue.id,
+      type: cue.type,
+      displayName: cue.name,
+      icon: typeof cue.getUiIcon === 'function' ? cue.getUiIcon() : '',
+    }));
+  }
+
+  broadcastActiveCues() {
+    this.wss?.broadcast({
+      type: 'engine:active_cues',
+      cues: this.getActiveCueSummary(),
+    });
+  }
+
+  removeActiveCue(cueId) {
+    if (!this.activeCues.delete(cueId)) return false;
+    this.broadcastActiveCues();
+    return true;
+  }
+
   /**
    * Manually triggers a cue.
    */
@@ -81,6 +103,7 @@ class PlaybackEngine extends EventEmitter {
     console.log(`[Engine] Cue ${cue.id} Started`);
     this.loadedCues.delete(cue.id);
     this.activeCues.set(cue.id, cue);
+    this.broadcastActiveCues();
     this.LastCue = cue;
     const index = this.context.cues.findIndex(c => c.id === cue.id);
     const nextCue = this.context.cues[index + 1];
@@ -95,7 +118,7 @@ class PlaybackEngine extends EventEmitter {
   notifyCueComplete(cue) {
     this.wss.broadcast({ type: 'cue:complete', id: cue.id });
     console.log(`[Engine] Cue ${cue.id} Completed`);
-    this.activeCues.delete(cue.id);
+    this.removeActiveCue(cue.id);
 
     const index = this.context.cues.findIndex(c => c.id === cue.id);
     const nextCue = this.context.cues[index + 1];
@@ -111,7 +134,10 @@ class PlaybackEngine extends EventEmitter {
     const activeCues = [...this.activeCues.values()];
     const cues = new Map([...this.loadedCues, ...this.activeCues]);
     this.loadedCues.clear();
-    this.activeCues.clear();
+    if (this.activeCues.size > 0) {
+      this.activeCues.clear();
+      this.broadcastActiveCues();
+    }
     const results = await Promise.all([...cues.values()].map(cue => (
       this.runCueAction(cue, 'Stop', () => cue.triggerStop())
     )));

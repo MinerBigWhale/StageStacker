@@ -3,6 +3,7 @@
 const statusEl = document.getElementById('status');
 const stackListEl = document.getElementById('stack-list');
 const cuesContainer = document.getElementById('cues-container');
+const activeCueStrip = document.getElementById('active-cues-strip');
 const audioMonitor = document.getElementById('audio-monitor');
 
 let _isFullscreen = false;
@@ -36,6 +37,9 @@ socket.onmessage = (event) => {
         const slct = document.getElementById('screen-selector').value = _screenNum;
         updateOnAirConfigurationLock();
     }
+    if (data.type === 'engine:active_cues') {
+        renderActiveCues(data.cues);
+    }
     if (data.type === 'cue:started'){
         const cueRow = document.getElementById(`row-${data.id}`);
         cueRow?.classList.add('cue-playing');
@@ -63,6 +67,22 @@ socket.onmessage = (event) => {
             loadConfig(data.cue.id);
         }
     }
+}
+
+function renderActiveCues(cues) {
+    activeCueStrip.replaceChildren();
+    if (!Array.isArray(cues)) return;
+
+    cues.forEach(cue => {
+        const icon = document.createElement('span');
+        icon.className = 'active-cue-icon';
+        icon.setAttribute('role', 'listitem');
+        icon.dataset.type = typeof cue.type === 'string' ? cue.type : '';
+        icon.textContent = typeof cue.icon === 'string' ? cue.icon : '';
+        icon.title = typeof cue.displayName === 'string' ? cue.displayName : '';
+        icon.setAttribute('aria-label', icon.title || icon.dataset.type || 'Active cue');
+        activeCueStrip.appendChild(icon);
+    });
 }
 
 async function addCue(type) {
@@ -514,6 +534,7 @@ async function loadConfig(cueId) {
 
 function updateOnAirConfigurationLock() {
     const locked = _isFullscreen;
+    activeCueStrip.hidden = !locked;
     document.querySelectorAll(
         '#plugin-controls button, .cue-move-button, .btn-inline-edit, .btn-inline-delete'
     ).forEach(button => {
