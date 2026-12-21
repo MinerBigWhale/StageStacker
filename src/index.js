@@ -354,7 +354,7 @@ app.get('/api/plugins', (req, res) => {
 app.post('/api/stack/upload', (req, res, next) => {
   if (!extractDir) return res.status(400).json({ error: 'No stack loaded' });
   
-  const upload = StackManager.getUploadMiddleware(extractDir).single('file');
+  const upload = StackManager.getUploadMiddleware(extractDir);
   
   upload(req, res, (err) => {
     if (err) return res.status(400).json({ error: err.message });
